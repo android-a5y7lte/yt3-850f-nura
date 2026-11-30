@@ -38,6 +38,13 @@ static void fps_timer(lv_timer_t *t)
     last_ms = now;
 }
 
+/* A big translucent panel that slides up and down forever, to benchmark the
+ * large-area software blending the quick-settings shade will need. */
+static void anim_y_cb(void *obj, int32_t y)
+{
+    lv_obj_set_y((lv_obj_t *)obj, y);
+}
+
 static void tile_clicked(lv_event_t *e)
 {
     lv_obj_t *tile = lv_event_get_target(e);
@@ -117,6 +124,28 @@ int main(void)
 
     lv_display_add_event_cb(disp, on_render_ready, LV_EVENT_RENDER_READY, NULL);
     build_ui();
+
+    /* Benchmark panel: ~half-screen, translucent, sliding vertically forever.
+     * This forces a large blended area to be recomposited every frame so the
+     * fps readout reflects real animation throughput, not a static screen. */
+    lv_obj_t *bench = lv_obj_create(lv_screen_active());
+    lv_obj_set_size(bench, LV_PCT(70), 360);
+    lv_obj_set_style_bg_color(bench, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(bench, LV_OPA_40, 0);
+    lv_obj_set_style_border_width(bench, 0, 0);
+    lv_obj_set_style_radius(bench, 28, 0);
+    lv_obj_set_x(bench, 40);
+    lv_obj_remove_flag(bench, LV_OBJ_FLAG_CLICKABLE);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, bench);
+    lv_anim_set_values(&a, 170, 440);
+    lv_anim_set_duration(&a, 900);
+    lv_anim_set_playback_duration(&a, 900);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_exec_cb(&a, anim_y_cb);
+    lv_anim_start(&a);
+
     lv_timer_create(fps_timer, 1000, NULL);
 
     /* lv_wayland_timer_handler() runs LVGL's timers and flushes Wayland; poll the
