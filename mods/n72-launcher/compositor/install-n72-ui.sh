@@ -131,28 +131,38 @@ sudo tee /opt/n72-launcher/n72-get-games >/dev/null <<'EOF'
 # Re-run any time to update to the latest build.  usage: sudo n72-get-games
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 D=/root/Games; mkdir -p "$D"; chmod 755 /root "$D" 2>/dev/null || true
+# Grab the first ROM asset of any release (latest, then all), by extension.
 dl() {
-  json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null)
-  [ -n "$json" ] || json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases" 2>/dev/null)
-  for e in $2; do
-    url=$(printf '%s\n' "$json" | grep -o '"browser_download_url": *"[^"]*"' \
-          | sed 's/.*"\(https[^"]*\)"/\1/' | grep -i "\.$e$" | head -1)
-    if [ -n "$url" ]; then
-      f="$D/$(basename "$url")"
-      if wget -q --timeout=90 -O "$f" "$url" && [ -s "$f" ]; then
-        chmod 644 "$f"; echo "  + $(basename "$url")"; return 0; fi
-      rm -f "$f"
-    fi
+  url=""
+  for api in "releases/latest" "releases?per_page=30"; do
+    json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/$api" 2>/dev/null)
+    [ -n "$json" ] || continue
+    for e in $2; do
+      url=$(printf '%s\n' "$json" | grep -o '"browser_download_url": *"[^"]*"' \
+            | sed 's/.*"\(https[^"]*\)"/\1/' | grep -i "\.$e$" | head -1)
+      [ -n "$url" ] && break
+    done
+    [ -n "$url" ] && break
   done
+  if [ -n "$url" ]; then
+    f="$D/$(basename "$url")"
+    if wget -q --timeout=120 -O "$f" "$url" && [ -s "$f" ]; then
+      chmod 644 "$f"; echo "  + $(basename "$url")"; return 0; fi
+    rm -f "$f"
+  fi
   echo "  - $1 (no ROM asset)"; return 1
 }
 echo "Fetching open-source games from GitHub into $D ..."
-dl AntonioND/ucity          "gbc gb"
-dl pinobatch/libbet         "gb"
-dl SimonLarsen/tobutobugirl "gb"
-dl Sanqui/2048-gb           "gb"
-dl sgadrat/super-tilt-bro   "nes"
-dl pinobatch/240p-test-mini "nes"
+dl AntonioND/ucity                   "gbc gb"   # uCity - SimCity-like (GBC)
+dl pinobatch/libbet                  "gb"       # Libbet and the Magic Floor
+dl NesHacker/labyrinth-of-the-dragon "gbc gb"   # Labyrinth of the Dragon RPG
+dl SimonLarsen/tobutobugirl-dx       "gbc gb"   # Tobu Tobu Girl Deluxe
+dl NovaSquirrel/NovaTheSquirrel      "nes"      # Nova the Squirrel (platformer)
+dl tbsp-/deadeus                     "gb"       # Deadeus (horror)
+dl untoxa/BlackCastle                "gb"       # Black Castle
+dl bbbbbr/plutoscorner               "gb gbc"   # Pluto's Corner
+dl bbbbbr/CrystalQuest_gb            "gb gbc"   # Crystal Quest
+dl pinobatch/240p-test-mini          "nes"      # 240p test suite
 echo "Done. Open Games on the tablet (re-run this to update)."
 EOF
 sudo chmod +x /opt/n72-launcher/n72-get-games
