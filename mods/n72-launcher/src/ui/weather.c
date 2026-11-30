@@ -269,12 +269,13 @@ static void wx_show(void)
 /* the right side of the home card */
 void wx_card_build(lv_obj_t *card)
 {
+	/* A bigger weather block on the right of the home card */
 	wx.c_icon = lv_image_create(card);
-	lv_obj_align(wx.c_icon, LV_ALIGN_TOP_RIGHT, -16, 12);
-	wx.c_temp = m3_label(card, "", &lv_font_montserrat_28, M.on_surface);
-	lv_obj_align(wx.c_temp, LV_ALIGN_TOP_RIGHT, -66, 18);
-	wx.c_text = m3_label(card, "", &lv_font_montserrat_14, M.on_surface_v);
-	lv_obj_align(wx.c_text, LV_ALIGN_BOTTOM_RIGHT, -18, -14);
+	lv_obj_align(wx.c_icon, LV_ALIGN_TOP_RIGHT, -24, 12);
+	wx.c_temp = m3_label(card, "", &lv_font_montserrat_48, M.on_surface);
+	lv_obj_align(wx.c_temp, LV_ALIGN_TOP_RIGHT, -20, 54);
+	wx.c_text = m3_label(card, "", &lv_font_montserrat_16, M.on_surface_v);
+	lv_obj_align(wx.c_text, LV_ALIGN_BOTTOM_RIGHT, -20, -16);
 	obj_track(&wx.c_icon);
 	obj_track(&wx.c_temp);
 	obj_track(&wx.c_text);

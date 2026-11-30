@@ -731,6 +731,20 @@ bool wp_put(lv_obj_t *scr, int kind)
 			break;
 		}
 	}
+	/* A dark scrim over the wallpaper so content stays readable over any
+	 * picture (the iPadOS dark-glass look): the wallpaper shows, dimmed. */
+	if (kind == WP_HOME) {
+		lv_obj_t *s = lv_obj_create(scr);
+
+		lv_obj_remove_style_all(s);
+		lv_obj_set_size(s, W, H);
+		lv_obj_set_pos(s, 0, 0);
+		lv_obj_set_style_bg_color(s, lv_color_black(), 0);
+		lv_obj_set_style_bg_opa(s, LV_OPA_50, 0);
+		lv_obj_add_flag(s, LV_OBJ_FLAG_IGNORE_LAYOUT);
+		lv_obj_remove_flag(s, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_move_to_index(s, 1);	/* just above the wallpaper */
+	}
 	return true;
 }
 

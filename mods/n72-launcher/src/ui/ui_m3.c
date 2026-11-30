@@ -70,6 +70,9 @@ struct n72_conf conf = {
 	.night_warmth = 50,
 	.wifi = -1,
 	.bt = -1,
+	.wx_lat = 37.9838,	/* Athens by default; change it in Settings -> Weather */
+	.wx_lon = 23.7275,
+	.wx_name = "Athens",
 };
 
 /*
@@ -332,6 +335,9 @@ void m3_apply_theme(void)
 	lv_display_t *d = lv_display_get_default();
 	lv_theme_t *th;
 
+	/* The glass look needs the dark palette: force it while a wallpaper is set. */
+	if (wp.set[WP_HOME])
+		conf.dark = true;
 	m3_build_palette();
 	th = lv_theme_default_init(d, M.primary, M.tertiary_c, conf.dark,
 				   &lv_font_montserrat_16);
