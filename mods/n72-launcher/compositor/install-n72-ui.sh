@@ -31,6 +31,7 @@ apk_try() {
 }
 
 echo "Installing extra programs (best effort)..."
+apk_try curl          # weather fetch (open-meteo)
 apk_try grim          # screenshots (Paint/shade)
 apk_try mpv           # YT Player, camera monitor, radio
 BROWSER=""
