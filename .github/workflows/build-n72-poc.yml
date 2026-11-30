@@ -1,0 +1,124 @@
+name: Build n72-launcher PoC (LVGL/Wayland, armv7/musl)
+
+# Proof-of-concept for the n72-style launcher on the YT3-850F: LVGL 9.2.2 with
+# its Wayland (SHM, software-rendered) driver, cross-compiled for
+# armv7-alpine-linux-musleabihf, a minimal home-like test app (poc_main.c) that
+# reports frame times. Runs inside sway on the tablet as a throwaway session, to
+# prove the toolchain + Wayland + sway + touch + performance before the full
+# n72-ui port. Nothing here touches Phosh or Capyloon.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lvgl_ref:
+        description: "LVGL tag"
+        default: v9.2.2
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TARGET: armv7-alpine-linux-musleabihf
+  ALPINE_ARCH: armv7
+  ALPINE_BRANCH: v3.20
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: n72-launcher
+
+      - name: Host toolchain + wayland-scanner
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-17 lld-17 llvm-17 \
+            wayland-protocols libwayland-bin pkg-config curl xz-utils
+          sudo mkdir -p /opt/tc/bin
+          for t in clang clang++ ld.lld llvm-ar llvm-strip; do
+            [ -x "/usr/bin/$t-17" ] && sudo ln -sf "/usr/bin/$t-17" "/opt/tc/bin/$t"
+          done
+          echo "/opt/tc/bin" >> "$GITHUB_PATH"
+          wayland-scanner --version
+          ls /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+
+      - name: Alpine armv7 (musl) sysroot
+        run: |
+          set -eux
+          SYS="$PWD/sysroot"; mkdir -p "$SYS"
+          CDN="https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}"
+          AST=$(curl -s "$CDN/main/x86_64/" | grep -oE 'apk-tools-static-[0-9][^"]*\.apk' | sort -V | tail -1)
+          curl -sSL "$CDN/main/x86_64/$AST" -o ast.apk
+          mkdir ast && tar -xzf ast.apk -C ast 2>/dev/null
+          sudo ast/sbin/apk.static --arch "$ALPINE_ARCH" -X "$CDN/main" -X "$CDN/community" -U --allow-untrusted \
+            --no-scripts --root "$SYS" --initdb add \
+            musl-dev gcc g++ linux-headers \
+            wayland-dev libxkbcommon-dev libffi-dev pixman-dev
+          sudo chown -R "$(id -u):$(id -g)" "$SYS"
+          echo "SYSROOT=$SYS" >> "$GITHUB_ENV"
+          echo "GCCDIR=$(ls -d "$SYS"/usr/lib/gcc/armv7-alpine-linux-musleabihf/* | tail -1)" >> "$GITHUB_ENV"
+          ls "$SYS/usr/lib/libwayland-client.so"* "$SYS/usr/include/wayland-client.h"
+
+      - name: Fetch LVGL
+        run: |
+          set -eux
+          git clone --depth 1 -b "${{ github.event.inputs.lvgl_ref }}" https://github.com/lvgl/lvgl lvgl
+          echo "lvgl: $(git -C lvgl describe --tags 2>/dev/null || git -C lvgl rev-parse --short HEAD)"
+
+      - name: Generate xdg-shell protocol glue
+        run: |
+          set -eux
+          XML=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+          # lv_wayland.c does #include "wayland_xdg_shell.h" (quote-include from its own dir)
+          wayland-scanner client-header "$XML" lvgl/src/drivers/wayland/wayland_xdg_shell.h
+          wayland-scanner private-code  "$XML" lvgl/src/drivers/wayland/wayland_xdg_shell.c
+          ls -l lvgl/src/drivers/wayland/wayland_xdg_shell.*
+
+      - name: Cross-compile
+        run: |
+          set -eux
+          W="$PWD"
+          cp mods/n72-launcher/src/lv_conf.h "$W/lv_conf.h"
+          CC="clang --target=${TARGET} --sysroot=${SYSROOT} --gcc-install-dir=${GCCDIR} -mcpu=cortex-a7 -mfpu=neon -mfloat-abi=hard -fuse-ld=lld"
+          CFLAGS="-O2 -g0 -DLV_CONF_INCLUDE_SIMPLE -I$W -I$W/lvgl -ffunction-sections -fdata-sections"
+          mkdir -p obj
+          # Compile every LVGL source (includes the wayland driver + generated glue) plus our main.
+          SRCS=$(find lvgl/src -name '*.c'; echo mods/n72-launcher/src/poc_main.c)
+          echo "$SRCS" | tr ' ' '\n' | grep -c .
+          i=0
+          for f in $SRCS; do
+            o="obj/$(echo "$f" | tr '/.' '__').o"
+            echo "$CC $CFLAGS -c $f -o $o"
+          done | tr '\n' '\0' | xargs -0 -n1 -P"$(nproc)" sh -c 2> build-errs.log || {
+            echo "==== COMPILE ERRORS ===="; grep -E 'error:|fatal error' build-errs.log | sort | uniq -c | sort -rn | head -60;
+            grep -nE 'error:|fatal error' -A4 build-errs.log | head -120; exit 1; }
+          $CC -Wl,--gc-sections -o n72-poc obj/*.o \
+            -L"${SYSROOT}/usr/lib" -lwayland-client -lwayland-cursor -lxkbcommon -lm -lpthread
+          file n72-poc
+          llvm-strip n72-poc
+          ls -l n72-poc
+
+      - name: Stage release files
+        run: |
+          set -eux
+          mkdir -p out
+          cp n72-poc out/
+          cp mods/n72-launcher/compositor/n72-sway.config out/ 2>/dev/null || true
+          cp mods/n72-launcher/compositor/n72-session out/ 2>/dev/null || true
+          cp mods/n72-launcher/compositor/install-n72-poc.sh out/ 2>/dev/null || true
+          ( cd out && sha256sum * > SHA256SUMS.txt )
+          ls -l out
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          TAG="n72-poc-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" out/* \
+            --title "n72-launcher PoC (LVGL/Wayland armv7) $(date +%Y-%m-%d)" \
+            --notes "Minimal LVGL-on-Wayland test app for the YT3-850F. Run inside sway as a throwaway session; reports frame times. Does not touch Phosh or Capyloon."

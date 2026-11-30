@@ -1,0 +1,15 @@
+#!/bin/sh
+# Session entry for the n72-launcher on the YT3-850F: a bare sway hosting the
+# LVGL launcher fullscreen. Chosen at the login screen, beside Phosh and Capyloon.
+LOG="${XDG_RUNTIME_DIR:-/tmp}/n72-session.log"
+: > "$LOG"
+# Same GPU hints Phosh/Capyloon get, when the Adreno driver is loaded.
+if [ -e /dev/dri/renderD128 ]; then
+  export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128
+  [ -e /dev/dri/card0 ] && export WLR_DRM_DEVICES=/dev/dri/card0
+else
+  export WLR_RENDERER=pixman
+fi
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=n72
+exec sway -c /opt/n72-launcher/n72-sway.config >> "$LOG" 2>&1
