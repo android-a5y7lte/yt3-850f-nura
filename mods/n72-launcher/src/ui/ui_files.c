@@ -225,37 +225,28 @@ static void files_sync(struct fpage *fp)
 }
 
 void files_open_dir(const char *path);
-static lv_obj_t *fx_sheet;	/* the long-press action sheet, when open */
+static lv_obj_t *fx_sheet;	/* the action sheet, when open */
+struct fpage;
+static void files_sheet(struct fpage *fp, int i);	/* Open/Copy/Move/Delete */
+struct fx_act { const char *t; lv_event_cb_t cb; };
 
 static void files_row_cb(lv_event_t *e)
 {
 	struct fpage *fp = lv_event_get_user_data(e);
 	lv_obj_t *r = lv_event_get_current_target(e);
 	int i = (int)(intptr_t)lv_obj_get_user_data(r);
-	char full[PATH_MAX], q[PATH_MAX * 2 + 16], cmd[PATH_MAX * 2 + 32];
-	const char *kind;
-	bool media;
+	char full[PATH_MAX];
 
-	if (fx_sheet)		/* a long press just opened the sheet: ignore this click */
+	if (fx_sheet)		/* the sheet is open: ignore this click */
 		return;
 	if (i < 0 || i >= fp->n)
 		return;
-	snprintf(full, sizeof(full), "%s/%s", fp->path, fp->v[i].name);
-	if (fp->v[i].dir) {
+	if (fp->v[i].dir) {	/* a folder opens; a file shows its actions */
+		snprintf(full, sizeof(full), "%s/%s", fp->path, fp->v[i].name);
 		files_open_dir(full);
 		return;
 	}
-	if (files_is_ipa(fp->v[i].name)) {
-		open_ipa_install(full);
-		return;
-	}
-	files_icon(fp->v[i].name, &media, &kind);
-	if (!media)
-		return;
-	/* opened as an application from its tile */
-	shq(full, q, sizeof(q));
-	snprintf(cmd, sizeof(cmd), "n72-video %s", q);
-	app_launch(cmd, r);
+	files_sheet(fp, i);	/* Open / Copy / Move / Delete */
 }
 
 /* --------------------------------------------------- file operations
@@ -349,20 +340,54 @@ static void fx_paste_cb(lv_event_t *e)
 	fx_reopen(path);
 }
 
-static void files_long_cb(lv_event_t *e)
+/* Open a media file / install an .ipa, from the sheet's Open button */
+static void fx_open_cb(lv_event_t *e)
 {
-	struct fpage *fp = lv_event_get_user_data(e);
-	lv_obj_t *r = lv_event_get_current_target(e), *sheet, *scrim, *btn;
-	int i = (int)(intptr_t)lv_obj_get_user_data(r);
-	struct { const char *t; lv_event_cb_t cb; } acts[] = {
-		{ "Copy", fx_copy_cb }, { "Move here next", fx_cut_cb },
-	};
+	char full[PATH_MAX], q[PATH_MAX * 2 + 16], cmd[PATH_MAX * 2 + 32];
+	const char *kind;
+	bool media;
+
+	LV_UNUSED(e);
+	if (!fx_fp || fx_idx < 0 || fx_idx >= fx_fp->n)
+		return;
+	snprintf(full, sizeof(full), "%s/%s", fx_fp->path, fx_fp->v[fx_idx].name);
+	fx_sheet_close();
+	if (files_is_ipa(fx_fp->v[fx_idx].name)) {
+		open_ipa_install(full);
+		return;
+	}
+	files_icon(fx_fp->v[fx_idx].name, &media, &kind);
+	if (media) {
+		shq(full, q, sizeof(q));
+		snprintf(cmd, sizeof(cmd), "n72-video %s", q);
+		app_launch(cmd, NULL);
+	}
+}
+
+/* The action sheet for a file: Open (media/app), Copy, Move, Delete. */
+static void files_sheet(struct fpage *fp, int i)
+{
+	lv_obj_t *sheet, *scrim, *btn;
+	struct fx_act acts[3];
+	const char *kind;
+	bool media = false;
+	int na = 0, a;
 
 	if (i < 0 || i >= fp->n)
 		return;
 	fx_fp = fp;
 	fx_idx = i;
 	fx_sheet_close();
+
+	files_icon(fp->v[i].name, &media, &kind);
+	if (media || files_is_ipa(fp->v[i].name)) {
+		acts[na].t = files_is_ipa(fp->v[i].name) ? "Install" : "Open";
+		acts[na++].cb = fx_open_cb;
+	}
+	acts[na].t = "Copy";
+	acts[na++].cb = fx_copy_cb;
+	acts[na].t = "Move here next";
+	acts[na++].cb = fx_cut_cb;
 
 	scrim = fx_sheet = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(scrim);
@@ -375,13 +400,13 @@ static void files_long_cb(lv_event_t *e)
 	sheet = m3_card(scrim, M.surface_c_high);
 	lv_obj_set_width(sheet, W - 2 * STATUS_PAD);
 	lv_obj_set_height(sheet, LV_SIZE_CONTENT);
-	lv_obj_align(sheet, LV_ALIGN_BOTTOM_MID, 0, -40);	/* clear of the home bar */
+	lv_obj_align(sheet, LV_ALIGN_BOTTOM_MID, 0, -40);
 	lv_obj_set_flex_flow(sheet, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_style_pad_row(sheet, 8, 0);
-	lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);	/* absorb taps so they don't close */
+	lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);
 
 	m3_label(sheet, fp->v[i].name, &lv_font_montserrat_16, M.on_surface);
-	for (unsigned a = 0; a < sizeof(acts) / sizeof(acts[0]); a++) {
+	for (a = 0; a < na; a++) {
 		btn = lv_button_create(sheet);
 		plain(btn);
 		lv_obj_set_width(btn, lv_pct(100));
@@ -399,6 +424,13 @@ static void files_long_cb(lv_event_t *e)
 	lv_obj_set_style_bg_color(btn, M.surface_c_highest, 0);
 	lv_obj_add_event_cb(btn, fx_delete_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_center(m3_label(btn, "Delete", &lv_font_montserrat_16, M.on_surface));
+}
+
+static void files_long_cb(lv_event_t *e)
+{
+	lv_obj_t *r = lv_event_get_current_target(e);
+
+	files_sheet(lv_event_get_user_data(e), (int)(intptr_t)lv_obj_get_user_data(r));
 }
 
 static void files_page_ev(lv_event_t *e)

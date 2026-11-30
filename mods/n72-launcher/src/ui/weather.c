@@ -412,7 +412,10 @@ static void wx_tick(lv_timer_t *t)
 	time_t now = time(NULL);
 
 	LV_UNUSED(t);
-	if (app_pid > 0 || !conf.wx_set || !wifi_up || wx.fetching || screen_off)
+	/* Not gated on wifi_up: on NetworkManager that wpa_supplicant check can
+	 * read "not connected" while the network is fine. curl just fails and
+	 * retries if there is really no network. */
+	if (app_pid > 0 || !conf.wx_set || wx.fetching || screen_off)
 		return;
 	if (wx.ok && now - wx.at < WX_EVERY_S && now >= wx.at)
 		return;
