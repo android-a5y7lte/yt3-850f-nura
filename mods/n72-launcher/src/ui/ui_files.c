@@ -552,6 +552,13 @@ lv_obj_t *home_apps;		/* the tile grid */
 bool home_build_quiet;		/* build_home() loads nothing */
 lv_timer_t *shade_warm_timer;
 
+/* Long-press the widget card: open Settings to edit it (weather location, etc.) */
+static void home_card_edit_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	open_settings(NULL);
+}
+
 void build_home(void)
 {
 	lv_obj_t *bar, *apps;
@@ -627,7 +634,9 @@ void build_home(void)
 			lv_obj_set_style_bg_opa(c, home_wp ? LV_OPA_80 : LV_OPA_COVER, 0);
 		}
 		lv_obj_set_style_pad_all(c, 0, 0);
-		lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);	/* long-press to edit (weather etc.) */
+		lv_obj_add_event_cb(c, home_card_edit_cb, LV_EVENT_LONG_PRESSED, NULL);
 		home_clock = m3_label(c, "", &lv_font_montserrat_48, M.on_surface);
 		lv_obj_align(home_clock, LV_ALIGN_TOP_LEFT, 18, 8);
 		home_date = m3_label(c, "", &lv_font_montserrat_16, M.primary);

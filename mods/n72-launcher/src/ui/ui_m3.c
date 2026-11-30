@@ -70,9 +70,10 @@ struct n72_conf conf = {
 	.night_warmth = 50,
 	.wifi = -1,
 	.bt = -1,
-	.wx_lat = 37.9838,	/* Athens by default; change it in Settings -> Weather */
-	.wx_lon = 23.7275,
-	.wx_name = "Athens",
+	.wx_lat = 35.5138,	/* Chania by default; change it in Settings -> Weather */
+	.wx_lon = 24.0180,
+	.wx_name = "Chania",
+	.wx_set = true,		/* fetch weather out of the box (not only after a pick) */
 };
 
 /*

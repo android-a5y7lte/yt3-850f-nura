@@ -238,7 +238,7 @@ extern char **environ;
 
 #define PG_TOP		40		/* the strip starts under the status bar */
 
-#define PG_CARD_H	160
+#define PG_CARD_H	200
 
 #define PG_DOTS_H	24		/* the dots' row at the bottom */
 

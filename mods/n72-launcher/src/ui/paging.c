@@ -34,7 +34,7 @@
 #define PG_TILE_W	76
 #define PG_TILE_H	96
 #define PG_ROW_GAP	8
-#define PG_GRID0	172		/* page 0's grid, from the strip's top (under the widget card) */
+#define PG_GRID0	212		/* page 0's grid, from the strip's top (under the widget card) */
 #define PG_GRIDN	8		/* the other pages' */
 #define PG_SLOP		10		/* UIPanGestureRecognizer hysteresis */
 #define PG_FLICK	0.3		/* px/ms: on one page */
