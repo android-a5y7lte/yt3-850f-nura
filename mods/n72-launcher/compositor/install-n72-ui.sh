@@ -111,7 +111,11 @@ case "$ext" in
   zip) pick fbneo mame2003_plus ;;
 esac
 [ -n "$core" ] || { echo "no libretro core for .$ext in $CD"; exit 1; }
-exec retroarch -L "$core" "$rom"
+RA=$(command -v retroarch || echo /usr/sbin/retroarch)
+[ -x "$RA" ] || RA=/usr/bin/retroarch
+exec >>/tmp/n72-retro.log 2>&1
+echo "=== $(date) $RA -L $core $rom ==="
+exec "$RA" -L "$core" "$rom"
 EOF
   sudo chmod +x /usr/bin/n72-retro-launch
   echo "  RetroArch ready."
@@ -156,13 +160,18 @@ echo "  fetching a few open-source games..."
 /opt/n72-launcher/n72-get-games 2>/dev/null | sed 's/^/  /' || true
 
 # --------------------------------------------------------------- wallpaper
-# Use the wallpaper Phosh shows (the green mountain), via its gsettings key.
+# Prefer a landscape photo (a mountain/scene) over the square pmOS logo, which
+# crops badly to 1280x800. Force a specific file with N72_WP=/path sh install...
 echo "Wallpaper:"
-WP=$(gsettings get org.gnome.desktop.background picture-uri 2>/dev/null | sed "s/^'//;s/'$//;s#^file://#%#;s/^%//")
-case "$WP" in %*) WP="${WP#%}";; esac
-[ -f "$WP" ] || WP=$(find /usr/share/backgrounds /usr/share/wallpapers /usr/share/phosh 2>/dev/null \
-     -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | grep -iE 'mountain|phosh|default|pmos|postmarket' | head -1)
-[ -f "$WP" ] || WP=$(find /usr/share/backgrounds 2>/dev/null -type f \( -iname '*.jpg' -o -iname '*.png' \) | head -1)
+WDIRS="/usr/share/backgrounds/gnome /usr/share/wallpapers/gnome /usr/share/backgrounds/sway /usr/share/backgrounds"
+WP="$N72_WP"
+[ -f "$WP" ] || WP=$(find $WDIRS 2>/dev/null -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) \
+     | grep -iE 'mountain|valley|lake|forest|hill|wood|green|morning|field|canyon|desert|beach' \
+     | grep -viE 'logo|postmarket|pmos' | head -1)
+[ -f "$WP" ] || WP=$(find $WDIRS 2>/dev/null -type f \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+     | grep -viE 'logo|postmarket|pmos|dark' | head -1)
+[ -f "$WP" ] || WP=$(gsettings get org.gnome.desktop.background picture-uri 2>/dev/null \
+     | sed "s/^'//;s/'$//;s#^file://##")
 if [ -f "$WP" ]; then
   /opt/n72-launcher/n72-ui --wallpaper "$WP" both && echo "  set from: $WP"
 else
