@@ -441,6 +441,7 @@ void net_ui_sync(void);
 void rtnl_init(void);
 bool rtnl_active(void);
 void home_update(lv_timer_t *t);
+void home_ind_sync(void);
 extern lv_draw_buf_t *icon_shadow;
 void app_tile(lv_obj_t *parent, const char *icon, const char *name, lv_color_t bg, lv_color_t fg, lv_event_cb_t cb);
 extern lv_obj_t *home_bright;

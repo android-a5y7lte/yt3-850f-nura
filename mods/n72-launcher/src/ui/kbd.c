@@ -271,7 +271,7 @@ static void kbd_metrics(void)
 
 	kbd.pad = 4;
 	kbd.gap = land ? 5 : 5;
-	kbd.key_h = land ? 30 : 40;
+	kbd.key_h = land ? 50 : 44;	/* bigger keys on the 8-inch landscape panel */
 	kbd.tb_h = land ? 26 : 30;
 	kbd.w = W;
 	kbd.h = kbd.pad + kbd.tb_h + 2 + 4 * kbd.key_h + 3 * (land ? 4 : 7) + kbd.pad + 2;

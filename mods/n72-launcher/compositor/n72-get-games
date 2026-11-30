@@ -1,0 +1,35 @@
+#!/bin/sh
+# Download free, open-source homebrew games into /root/Games, straight from
+# their GitHub releases. Re-run any time to update to the latest build.
+#   usage: sudo n72-get-games
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+D=/root/Games
+mkdir -p "$D"
+chmod 755 /root "$D" 2>/dev/null || true
+
+dl() {  # repo   "ext ext ..."   (first matching release asset wins)
+  json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null)
+  [ -n "$json" ] || json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases" 2>/dev/null)
+  for e in $2; do
+    url=$(printf '%s\n' "$json" | grep -o '"browser_download_url": *"[^"]*"' \
+          | sed 's/.*"\(https[^"]*\)"/\1/' | grep -i "\.$e$" | head -1)
+    if [ -n "$url" ]; then
+      f="$D/$(basename "$url")"
+      if wget -q --timeout=90 -O "$f" "$url" && [ -s "$f" ]; then
+        chmod 644 "$f"; echo "  + $(basename "$url")"; return 0
+      fi
+      rm -f "$f"
+    fi
+  done
+  echo "  - $1 (no downloadable ROM found)"
+  return 1
+}
+
+echo "Fetching open-source games from GitHub into $D ..."
+dl AntonioND/ucity           "gbc gb"     # uCity - a SimCity-like, GBC
+dl pinobatch/libbet          "gb"         # Libbet and the Magic Floor, GB
+dl SimonLarsen/tobutobugirl  "gb"         # Tobu Tobu Girl, GB
+dl Sanqui/2048-gb            "gb"         # 2048, GB
+dl sgadrat/super-tilt-bro    "nes"        # Super Tilt Bro., NES
+dl pinobatch/240p-test-mini  "nes"        # 240p test suite, NES
+echo "Done. Open Games on the tablet (re-run this to update)."

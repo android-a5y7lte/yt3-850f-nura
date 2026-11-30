@@ -114,11 +114,46 @@ esac
 exec retroarch -L "$core" "$rom"
 EOF
   sudo chmod +x /usr/bin/n72-retro-launch
-  echo "  RetroArch ready. Drop ROM files in /root/Games (one per system)."
+  echo "  RetroArch ready."
 else
   echo "  RetroArch not available from apk here; Games page will stay empty."
 fi
 sudo mkdir -p /root/Games && sudo chmod 755 /root /root/Games 2>/dev/null || true
+
+# A fetcher for free, open-source homebrew ROMs, straight from GitHub releases.
+sudo tee /opt/n72-launcher/n72-get-games >/dev/null <<'EOF'
+#!/bin/sh
+# Download free, open-source homebrew games into /root/Games from GitHub.
+# Re-run any time to update to the latest build.  usage: sudo n72-get-games
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+D=/root/Games; mkdir -p "$D"; chmod 755 /root "$D" 2>/dev/null || true
+dl() {
+  json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null)
+  [ -n "$json" ] || json=$(wget -qO- --timeout=25 "https://api.github.com/repos/$1/releases" 2>/dev/null)
+  for e in $2; do
+    url=$(printf '%s\n' "$json" | grep -o '"browser_download_url": *"[^"]*"' \
+          | sed 's/.*"\(https[^"]*\)"/\1/' | grep -i "\.$e$" | head -1)
+    if [ -n "$url" ]; then
+      f="$D/$(basename "$url")"
+      if wget -q --timeout=90 -O "$f" "$url" && [ -s "$f" ]; then
+        chmod 644 "$f"; echo "  + $(basename "$url")"; return 0; fi
+      rm -f "$f"
+    fi
+  done
+  echo "  - $1 (no ROM asset)"; return 1
+}
+echo "Fetching open-source games from GitHub into $D ..."
+dl AntonioND/ucity          "gbc gb"
+dl pinobatch/libbet         "gb"
+dl SimonLarsen/tobutobugirl "gb"
+dl Sanqui/2048-gb           "gb"
+dl sgadrat/super-tilt-bro   "nes"
+dl pinobatch/240p-test-mini "nes"
+echo "Done. Open Games on the tablet (re-run this to update)."
+EOF
+sudo chmod +x /opt/n72-launcher/n72-get-games
+echo "  fetching a few open-source games..."
+/opt/n72-launcher/n72-get-games 2>/dev/null | sed 's/^/  /' || true
 
 # --------------------------------------------------------------- wallpaper
 # Use the wallpaper Phosh shows (the green mountain), via its gsettings key.

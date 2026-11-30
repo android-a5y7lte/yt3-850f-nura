@@ -1982,10 +1982,14 @@ lv_obj_t *m3_page(const char *title, lv_obj_t **scr_out)
 	lv_obj_t *scr = lv_obj_create(NULL), *bar, *btn, *body;
 
 	m3_screen(scr);
+	/* iPadOS glass: the wallpaper under every page, a translucent bar on top */
+	bool pw = wp_put(scr, WP_HOME);
+	lv_color_t ink = pw ? WP_TEXT : M.on_surface;
 	bar = lv_obj_create(scr);
 	plain(bar);
 	lv_obj_set_size(bar, W, 56);
 	lv_obj_set_style_bg_color(bar, M.surface, 0);
+	lv_obj_set_style_bg_opa(bar, pw ? LV_OPA_40 : LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(bar, 0, 0);
 	lv_obj_set_style_pad_all(bar, 4, 0);
 	lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -1998,8 +2002,8 @@ lv_obj_t *m3_page(const char *title, lv_obj_t **scr_out)
 	lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_PRESSED);
 	lv_obj_align(btn, LV_ALIGN_LEFT_MID, 0, 0);
 	lv_obj_add_event_cb(btn, back_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_center(m3_label(btn, LV_SYMBOL_LEFT, &lv_font_montserrat_20, M.on_surface));
-	lv_obj_align(m3_label(bar, title, &lv_font_montserrat_24, M.on_surface),
+	lv_obj_center(m3_label(btn, LV_SYMBOL_LEFT, &lv_font_montserrat_20, ink));
+	lv_obj_align(m3_label(bar, title, &lv_font_montserrat_24, ink),
 		     LV_ALIGN_LEFT_MID, 56, 0);
 
 	body = lv_obj_create(scr);

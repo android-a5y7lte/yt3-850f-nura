@@ -1446,6 +1446,8 @@ lv_timer_t *app_timer;
  */
 #define APP_BAR_H	40
 #define APP_EDGE_H	24	/* the strip at the top that pulls the bar */
+#define HOME_IND_H	28	/* the home-indicator strip at the bottom */
+lv_obj_t *home_ind;
 #define APP_BAR_MS	3000
 #define APP_BAR_SLIDE_MS 350	/* iOS's status bar: 350 ms ease-in-out, as a picture */
 
@@ -1613,10 +1615,65 @@ static void app_bar_kbd_cb(lv_event_t *e)
 	kbd_toggle_app();
 }
 
+/*
+ * The home indicator: a slim bar across the bottom (an iPadOS-style pill).
+ * A swipe up from it returns to the home screen, from a launcher page or
+ * from an application on top. It lives at the back of the top layer, so the
+ * keyboard, the shade and the app bar all sit over it.
+ */
+static void home_ind_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP)
+		go_home();
+}
+
+void home_ind_sync(void)
+{
+	bool show;
+
+	if (!home_ind)
+		return;
+	show = !locked && home_scr && lv_screen_active() != home_scr;
+	if (lv_obj_has_flag(home_ind, LV_OBJ_FLAG_HIDDEN) == show) {
+		if (show)
+			lv_obj_remove_flag(home_ind, LV_OBJ_FLAG_HIDDEN);
+		else
+			lv_obj_add_flag(home_ind, LV_OBJ_FLAG_HIDDEN);
+	}
+}
+
+static void home_ind_build(void)
+{
+	lv_obj_t *pill;
+
+	if (home_ind)
+		return;
+	home_ind = lv_obj_create(lv_layer_top());
+	plain(home_ind);
+	lv_obj_set_size(home_ind, W, HOME_IND_H);
+	lv_obj_set_pos(home_ind, 0, H - HOME_IND_H);
+	lv_obj_set_style_bg_opa(home_ind, LV_OPA_TRANSP, 0);
+	lv_obj_add_flag(home_ind, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_remove_flag(home_ind, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+	lv_obj_add_event_cb(home_ind, home_ind_cb, LV_EVENT_GESTURE, NULL);
+	pill = lv_obj_create(home_ind);
+	plain(pill);
+	lv_obj_set_size(pill, 150, 5);
+	lv_obj_set_style_radius(pill, 3, 0);
+	lv_obj_set_style_bg_color(pill, lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(pill, LV_OPA_40, 0);
+	lv_obj_align(pill, LV_ALIGN_BOTTOM_MID, 0, -7);
+	lv_obj_remove_flag(pill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_move_background(home_ind);	/* behind the app bar, shade and keyboard */
+	lv_obj_add_flag(home_ind, LV_OBJ_FLAG_HIDDEN);
+}
+
 void app_bar_build(void)
 {
 	if (app_bar)
 		return;
+	home_ind_build();
 	app_bar = lv_obj_create(lv_layer_top());
 	plain(app_bar);
 	lv_obj_set_size(app_bar, W, APP_BAR_H);
@@ -1709,6 +1766,8 @@ bool ui_wants_touch(int x, int y)
 		return true;
 	if (app_bar_shown && y < APP_BAR_H)
 		return true;
+	if (y >= H - HOME_IND_H)
+		return true;		/* the home-indicator swipe zone */
 	return in_obj(vol_hud, x, y) || psl_covers(vol_hud, x, y);
 }
 

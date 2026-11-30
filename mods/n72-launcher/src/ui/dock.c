@@ -14,9 +14,9 @@
  * with no such line, the dock holds Settings, Files, YouTube and Browser.
  */
 
-#define DOCK_MAX	4
+#define DOCK_MAX	10
 #define DOCK_ICON	60
-#define DOCK_DEFAULT	"Settings|Files|YouTube|Browser"
+#define DOCK_DEFAULT	"Settings|Files|YouTube|Browser|Terminal|Radio|Camera|Paint|Games"
 
 static lv_obj_t *dock_order[128];	/* every tile, in the grid's order */
 static int dock_norder;

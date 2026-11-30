@@ -340,6 +340,12 @@ void m3_apply_theme(void)
 
 /* ------------------------------------------------------------ widgets */
 
+static void m3_screen_loaded(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	home_ind_sync();	/* show the home indicator off the home screen */
+}
+
 void m3_screen(lv_obj_t *scr)
 {
 	lv_obj_set_style_bg_color(scr, M.surface, 0);
@@ -348,6 +354,7 @@ void m3_screen(lv_obj_t *scr)
 	lv_obj_set_style_text_font(scr, &lv_font_montserrat_16, 0);
 	lv_obj_add_flag(scr, LV_OBJ_FLAG_PRESS_LOCK);
 	lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_event_cb(scr, m3_screen_loaded, LV_EVENT_SCREEN_LOADED, NULL);
 }
 
 /*
@@ -385,7 +392,8 @@ lv_obj_t *m3_card(lv_obj_t *parent, lv_color_t bg)
 	lv_obj_set_width(c, lv_pct(100));
 	lv_obj_set_height(c, LV_SIZE_CONTENT);
 	lv_obj_set_style_bg_color(c, bg, 0);
-	lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+	/* iPadOS glass: cards go translucent over a wallpaper */
+	lv_obj_set_style_bg_opa(c, home_wp ? LV_OPA_70 : LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(c, 20, 0);
 	lv_obj_set_style_pad_all(c, 16, 0);
 	lv_obj_set_style_text_color(c, M.on_surface, 0);
