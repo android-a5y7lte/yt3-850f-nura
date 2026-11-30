@@ -103,6 +103,8 @@ static void battery_crit_tick(lv_timer_t *t)
 		conf_save_flush();
 		sync();
 		reboot(RB_POWER_OFF);
+		if (system("sudo -n /sbin/poweroff"))
+			{ /* best effort */ }
 		return;
 	}
 	if (crit_lbl && lv_obj_is_valid(crit_lbl)) {

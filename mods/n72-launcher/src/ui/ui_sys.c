@@ -373,10 +373,26 @@ void wifi_status_done(const char *out, void *ud)
 
 	LV_UNUSED(ud);
 	kv_get(out, "wpa_state", st, sizeof(st));
-	wifi_up = !strcmp(st, "COMPLETED");
 	kv_get(out, "ssid", wifi_ssid, sizeof(wifi_ssid));
+	wifi_up = !strcmp(st, "COMPLETED");
+	if (!wifi_up) {
+		/* NetworkManager manages wpa_supplicant, so wpa_cli may read
+		 * nothing; trust the interface's own link state instead. */
+		char op[16] = "";
+		FILE *f = fopen("/sys/class/net/wlan0/operstate", "r");
+
+		if (f) {
+			if (!fgets(op, sizeof(op), f))
+				op[0] = 0;
+			fclose(f);
+		}
+		if (!strncmp(op, "up", 2))
+			wifi_up = true;
+	}
 	if (!wifi_up)
 		wifi_ssid[0] = 0;
+	else if (!wifi_ssid[0])
+		snprintf(wifi_ssid, sizeof(wifi_ssid), "Connected");
 	net_ui_sync();
 }
 

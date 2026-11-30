@@ -41,6 +41,11 @@ for t in foot kgx alacritty xterm; do apk_try "$t" && { TERM="$t"; break; }; don
 
 sudo mkdir -p /opt/n72-launcher /usr/share/wayland-sessions /usr/share/n72-ui/apps
 sudo cp "$HERE/n72-ui" /opt/n72-launcher/n72-ui && sudo chmod +x /opt/n72-launcher/n72-ui
+# Let the launcher (as the user) restart/power off: allow just those via sudo, no password.
+printf '%s ALL=(root) NOPASSWD: /sbin/reboot, /sbin/poweroff, /sbin/halt\n' "$ME" \
+  | sudo tee /etc/sudoers.d/n72-power >/dev/null
+sudo chmod 440 /etc/sudoers.d/n72-power
+echo "  power/restart enabled"
 
 # The launcher's state/wallpaper dir, writable by whoever runs the session.
 sudo mkdir -p /var/lib/n72 && sudo chown "$ME" /var/lib/n72 2>/dev/null || true

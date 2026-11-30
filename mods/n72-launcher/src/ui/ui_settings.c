@@ -469,7 +469,10 @@ static void power_do(lv_event_t *e)
 
 	conf_save_flush();
 	sync();
-	reboot(what == 1 ? RB_POWER_OFF : RB_AUTOBOOT);
+	reboot(what == 1 ? RB_POWER_OFF : RB_AUTOBOOT);	/* works with CAP_SYS_BOOT */
+	/* running as a normal user: ask sudo (installer allows these, no password) */
+	if (system(what == 1 ? "sudo -n /sbin/poweroff" : "sudo -n /sbin/reboot"))
+		{ /* nothing more we can do */ }
 }
 
 void open_power(lv_event_t *e)
