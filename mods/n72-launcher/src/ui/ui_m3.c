@@ -335,9 +335,8 @@ void m3_apply_theme(void)
 	lv_display_t *d = lv_display_get_default();
 	lv_theme_t *th;
 
-	/* The glass look needs the dark palette: force it while a wallpaper is set. */
-	if (wp.set[WP_HOME])
-		conf.dark = true;
+	/* The glass look needs the dark palette: pin it on. */
+	conf.dark = true;
 	m3_build_palette();
 	th = lv_theme_default_init(d, M.primary, M.tertiary_c, conf.dark,
 				   &lv_font_montserrat_16);
