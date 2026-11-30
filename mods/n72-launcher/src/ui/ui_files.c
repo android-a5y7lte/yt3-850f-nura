@@ -652,17 +652,25 @@ void build_home(void)
 	lv_obj_set_style_pad_all(apps, 0, 0);
 	lv_obj_remove_flag(apps, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-	/* Two widget cards side by side: clock/date on the left, weather on the right */
+	/* Two widget cards side by side inside one strip slot (so the grid, which
+	 * reserves one card, leaves them both alone): clock/date left, weather right. */
 	{
 		int cw = (PW - 48) / 2;		/* 16 margins + 16 gap between them */
-		int rx = 16 + cw + 16;
-		lv_obj_t *cl, *cr, *loc;
+		lv_obj_t *wrap, *cl, *cr, *loc;
+
+		wrap = home_card = lv_obj_create(apps);	/* the strip's card slot */
+		plain(wrap);
+		lv_obj_set_size(wrap, PW - 32, PG_CARD_H);
+		lv_obj_set_pos(wrap, 16, 4);
+		lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_pad_all(wrap, 0, 0);
+		lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
 		/* left card: the time large, the date, the system line */
-		cl = home_card = lv_obj_create(apps);
+		cl = lv_obj_create(wrap);
 		plain(cl);
 		lv_obj_set_size(cl, cw, PG_CARD_H);
-		lv_obj_set_pos(cl, 16, 4);
+		lv_obj_set_pos(cl, 0, 0);
 		if (!home_wp || !wp_glass_attach(cl, WP_HOME, PX + 16, PG_TOP + 4, cw, PG_CARD_H, 24)) {
 			lv_obj_set_style_radius(cl, 24, 0);
 			lv_obj_set_style_bg_color(cl, M.surface_c_high, 0);
@@ -685,11 +693,11 @@ void build_home(void)
 		lv_obj_align(home_sys, LV_ALIGN_BOTTOM_LEFT, 20, -16);
 
 		/* right card: the weather (icon, temperature, condition) + place name */
-		cr = lv_obj_create(apps);
+		cr = lv_obj_create(wrap);
 		plain(cr);
 		lv_obj_set_size(cr, cw, PG_CARD_H);
-		lv_obj_set_pos(cr, rx, 4);
-		if (!home_wp || !wp_glass_attach(cr, WP_HOME, PX + rx, PG_TOP + 4, cw, PG_CARD_H, 24)) {
+		lv_obj_set_pos(cr, cw + 16, 0);
+		if (!home_wp || !wp_glass_attach(cr, WP_HOME, PX + 16 + cw + 16, PG_TOP + 4, cw, PG_CARD_H, 24)) {
 			lv_obj_set_style_radius(cr, 24, 0);
 			lv_obj_set_style_bg_color(cr, M.surface_c_high, 0);
 			lv_obj_set_style_bg_opa(cr, home_wp ? LV_OPA_80 : LV_OPA_COVER, 0);
