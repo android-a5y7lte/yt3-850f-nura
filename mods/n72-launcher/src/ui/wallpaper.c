@@ -22,8 +22,15 @@
 
 #define WP_DIR		CONF_DIR
 #define WP_META		WP_DIR "/wallpaper.meta"
+#ifdef N72_WAYLAND
+/* The Wayland canvas is the landscape panel itself and never LVGL-turned
+ * (sway rotates the output), so the "upright" frame is the full screen. */
+#define WP_PW		1280
+#define WP_PH		800
+#else
 #define WP_PW		320	/* upright */
 #define WP_PH		480
+#endif
 
 static const char *const wp_kind_name[WP_KINDS] = { "home", "lock" };
 

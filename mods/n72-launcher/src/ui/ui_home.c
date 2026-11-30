@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 /* n72-ui's user interface (see ui_m3.c): the home screen, the quick settings shade, applications and the lock screen. */
 #include "ui_m3_priv.h"
+#include <sys/statvfs.h>
 
 /* ------------------------------------------------------------- home */
 
 lv_obj_t *clock_lbl, *date_lbl, *batt_lbl, *status_time;
 lv_obj_t *home_card, *home_clock, *home_date, *home_batt, *home_net;	/* the widget */
+lv_obj_t *home_sys, *home_np;	/* system stats and now-playing, on the card */
 lv_obj_t *qs_wifi_sub, *qs_bt_sub, *qs_wifi, *qs_bt;
 lv_obj_t *set_wifi_sub, *set_bt_sub;	/* on the Settings page */
 
@@ -495,6 +497,49 @@ bool rtnl_active(void)
 	return rtnl_fd >= 0;
 }
 
+/* The System widget on the home card: battery, free memory and storage. */
+static void home_sys_update(void)
+{
+	char line[128], batt[24] = "", ram[32] = "", disk[32] = "";
+	long mem_avail_kb = -1, disk_free_mb = -1;
+	int cap;
+	FILE *f;
+	struct statvfs vfs;
+	const char *home = getenv("HOME");
+
+	if (!home_sys)
+		return;
+	cap = read_sysfs_int("/sys/class/power_supply/battery/capacity", -1);
+	if ((f = fopen("/proc/meminfo", "r"))) {
+		char k[48];
+		long v;
+
+		while (fscanf(f, "%47[^:]: %ld kB\n", k, &v) == 2)
+			if (!strcmp(k, "MemAvailable")) {
+				mem_avail_kb = v;
+				break;
+			}
+		fclose(f);
+	}
+	if (!statvfs(home && *home ? home : "/", &vfs))
+		disk_free_mb = (long)((unsigned long long)vfs.f_bavail * vfs.f_frsize / (1024 * 1024));
+
+	if (cap >= 0)
+		snprintf(batt, sizeof(batt), "Battery %d%%", cap);
+	if (mem_avail_kb >= 0)
+		snprintf(ram, sizeof(ram), "RAM %ld MB", mem_avail_kb / 1024);
+	if (disk_free_mb >= 1024)
+		snprintf(disk, sizeof(disk), "Disk %.1f GB", disk_free_mb / 1024.0);
+	else if (disk_free_mb >= 0)
+		snprintf(disk, sizeof(disk), "Disk %ld MB", disk_free_mb);
+
+	snprintf(line, sizeof(line), "%s%s%s%s%s", batt,
+		 (batt[0] && ram[0]) ? "    " : "", ram,
+		 ((batt[0] || ram[0]) && disk[0]) ? "    " : "", disk);
+	if (line[0])
+		label_set_if_changed(home_sys, line);
+}
+
 void home_update(lv_timer_t *t)
 {
 	static const char *const days[] = { "Sunday", "Monday", "Tuesday",
@@ -552,6 +597,7 @@ void home_update(lv_timer_t *t)
 		snprintf(buf, sizeof(buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
 		label_set_if_changed(home_clock, buf);
 	}
+	home_sys_update();
 	if (!t || !uevent_active() || status_batt_dirty || batt_warn_cached) {
 		bool usb = usb_powered();
 		enum batt_lvl blvl = battery_cap_level();

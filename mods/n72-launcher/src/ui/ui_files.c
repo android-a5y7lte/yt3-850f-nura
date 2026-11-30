@@ -470,7 +470,18 @@ void build_home(void)
 		home_clock = m3_label(c, "", &lv_font_montserrat_48, M.on_surface);
 		lv_obj_align(home_clock, LV_ALIGN_TOP_LEFT, 18, 8);
 		home_date = m3_label(c, "", &lv_font_montserrat_16, M.primary);
-		lv_obj_align(home_date, LV_ALIGN_BOTTOM_LEFT, 20, -12);
+		lv_obj_align(home_date, LV_ALIGN_TOP_LEFT, 20, 64);
+		/* now playing: shown only while something is playing (np_sync) */
+		home_np = m3_label(c, "", &lv_font_montserrat_16,
+				   home_wp ? WP_TEXT : M.on_surface_v);
+		lv_obj_align(home_np, LV_ALIGN_TOP_LEFT, 20, 92);
+		lv_obj_set_width(home_np, (PW - 32) / 2 - 24);
+		lv_label_set_long_mode(home_np, LV_LABEL_LONG_DOT);
+		lv_obj_add_flag(home_np, LV_OBJ_FLAG_HIDDEN);
+		/* system: battery, free memory and storage (home_update) */
+		home_sys = m3_label(c, "", &lv_font_montserrat_14,
+				    home_wp ? WP_TEXT : M.on_surface_v);
+		lv_obj_align(home_sys, LV_ALIGN_BOTTOM_LEFT, 20, -14);
 		wx_card_build(c);	/* the right side: the weather */
 		wx_init();
 	}

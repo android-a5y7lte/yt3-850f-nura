@@ -1330,6 +1330,23 @@ void np_sync(void)
 				lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
 		}
 	}
+	/* the Media widget on the home card: the track, or hidden when idle */
+	if (home_np) {
+		if (lv_obj_has_flag(home_np, LV_OBJ_FLAG_HIDDEN) == on) {
+			if (on)
+				lv_obj_remove_flag(home_np, LV_OBJ_FLAG_HIDDEN);
+			else
+				lv_obj_add_flag(home_np, LV_OBJ_FLAG_HIDDEN);
+		}
+		if (on) {
+			char t[160];
+
+			snprintf(t, sizeof(t), LV_SYMBOL_AUDIO "  %s%s",
+				 vc.name[0] ? vc.name : "Playing",
+				 vc.playing ? "" : "  (paused)");
+			label_set_if_changed(home_np, t);
+		}
+	}
 	if (!np.card)
 		return;
 	if (lv_obj_has_flag(np.card, LV_OBJ_FLAG_HIDDEN) == on) {

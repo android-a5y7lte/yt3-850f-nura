@@ -238,7 +238,7 @@ extern char **environ;
 
 #define PG_TOP		40		/* the strip starts under the status bar */
 
-#define PG_CARD_H	100
+#define PG_CARD_H	160
 
 #define PG_DOTS_H	24		/* the dots' row at the bottom */
 
@@ -413,6 +413,8 @@ extern lv_obj_t *home_clock;
 extern lv_obj_t *home_date;
 extern lv_obj_t *home_batt;
 extern lv_obj_t *home_net;
+extern lv_obj_t *home_sys;
+extern lv_obj_t *home_np;
 extern lv_obj_t *qs_wifi_sub;
 extern lv_obj_t *qs_bt_sub;
 extern lv_obj_t *qs_wifi;

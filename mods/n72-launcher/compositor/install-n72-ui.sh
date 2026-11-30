@@ -5,10 +5,12 @@
 #          sh install-n72-ui.sh --remove
 [ "$(hostname)" = "yt3-850f" ] || { echo "STOP: this is not the tablet, nothing was changed"; exit 0; }
 HERE=$(cd "$(dirname "$0")" && pwd)
+ME=$(id -un)
 
 if [ "$1" = "--remove" ]; then
   sudo rm -rf /opt/n72-launcher /usr/share/wayland-sessions/n72.desktop \
               /usr/share/wayland-sessions/n72-poc.desktop \
+              /usr/share/n72-ui/apps /usr/bin/n72-retro-launch \
               /etc/udev/rules.d/90-n72-backlight.rules
   echo "n72-ui removed."
   exit 0
@@ -16,25 +18,123 @@ fi
 
 [ -f "$HERE/n72-ui" ] || { echo "n72-ui binary not found beside this script"; exit 0; }
 
-# Tools the launcher shells out to: grim (screenshots). Refuse if it would drag
-# in core package changes.
-PK="grim"
-up=$(apk add --simulate $PK 2>&1 | grep -iE "upgrading|purging" | grep -iE "musl|busybox|apk-tools|systemd|pam|mesa|wlroots|sway|linux-")
-if [ -z "$up" ]; then sudo apk add $PK 2>&1 | tail -1; else echo "skip apk add (would touch core): $up"; fi
+# apk helper: install PKG only if it would not upgrade/purge core system bits.
+apk_try() {
+  up=$(apk add --simulate "$1" 2>&1 | grep -iE "upgrading|purging" | \
+       grep -iE "musl|busybox|apk-tools|pam|mesa|wlroots|^.*sway|linux-")
+  if apk add --simulate "$1" >/dev/null 2>&1 && [ -z "$up" ]; then
+    sudo apk add "$1" >/dev/null 2>&1 && { echo "  + $1"; return 0; }
+    echo "  ! $1 (install failed)"; return 1
+  fi
+  [ -n "$up" ] && echo "  - $1 (would touch core: skipped)" || echo "  - $1 (unavailable)"
+  return 1
+}
 
-sudo mkdir -p /opt/n72-launcher /usr/share/wayland-sessions
+echo "Installing extra programs (best effort)..."
+apk_try grim          # screenshots (Paint/shade)
+apk_try mpv           # YT Player, camera monitor, radio
+BROWSER=""
+for b in firefox-esr firefox chromium epiphany; do apk_try "$b" && { BROWSER="$b"; break; }; done
+TERM=""
+for t in foot kgx alacritty xterm; do apk_try "$t" && { TERM="$t"; break; }; done
+
+sudo mkdir -p /opt/n72-launcher /usr/share/wayland-sessions /usr/share/n72-ui/apps
 sudo cp "$HERE/n72-ui" /opt/n72-launcher/n72-ui && sudo chmod +x /opt/n72-launcher/n72-ui
 
+# The launcher's state/wallpaper dir, writable by whoever runs the session.
+sudo mkdir -p /var/lib/n72 && sudo chown "$ME" /var/lib/n72 2>/dev/null || true
+
 # Backlight: let the launcher (running as the user under sway) set brightness.
-# A udev rule makes the brightness node group-writable; add the user to 'video'.
 printf 'SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%%k/brightness", RUN+="/bin/chmod 664 /sys/class/backlight/%%k/brightness"\n' \
   | sudo tee /etc/udev/rules.d/90-n72-backlight.rules >/dev/null
-sudo addgroup "$(id -un)" video 2>/dev/null || sudo adduser "$(id -un)" video 2>/dev/null || true
-# apply now too, so it works before the next udev event
+sudo addgroup "$ME" video 2>/dev/null || sudo adduser "$ME" video 2>/dev/null || true
 for b in /sys/class/backlight/*/brightness; do [ -e "$b" ] && sudo chgrp video "$b" && sudo chmod 664 "$b"; done
 sudo udevadm control --reload 2>/dev/null || true
 
-# sway host config + session launcher
+# ---------------------------------------------------------------- helpers
+# Camera monitor: an RTSP/HTTP URL in ~/.config/n72-camera.url, else /dev/video0.
+sudo tee /opt/n72-launcher/n72-camera >/dev/null <<'EOF'
+#!/bin/sh
+URL=$(cat "$HOME/.config/n72-camera.url" 2>/dev/null)
+[ -n "$URL" ] && exec mpv --fs --no-osc --profile=low-latency "$URL"
+[ -e /dev/video0 ] && exec mpv --fs --no-osc av://v4l2:/dev/video0
+for t in foot kgx alacritty xterm; do command -v $t >/dev/null 2>&1 && \
+  exec $t -e sh -c 'echo "No camera set. Put an RTSP/HTTP URL in ~/.config/n72-camera.url"; echo; echo "Press Enter to close"; read x'; done
+EOF
+# Online radio: streams in ~/.config/n72-radio.m3u (first is played).
+sudo tee /opt/n72-launcher/n72-radio >/dev/null <<'EOF'
+#!/bin/sh
+L="$HOME/.config/n72-radio.m3u"
+if [ ! -f "$L" ]; then mkdir -p "$HOME/.config"; printf '%s\n' \
+  'https://ice1.somafm.com/groovesalad-128-mp3' \
+  'https://ice1.somafm.com/dronezone-128-mp3' > "$L"; fi
+exec mpv --no-video --force-window=no --loop-playlist=inf "$L"
+EOF
+sudo chmod +x /opt/n72-launcher/n72-camera /opt/n72-launcher/n72-radio
+
+# ---------------------------------------------------------- app tiles (.app)
+appmani() {  # name  icon  color  exec...
+  sudo tee "/usr/share/n72-ui/apps/$1.app" >/dev/null <<EOF
+name=$1
+icon=$2
+color=#$3
+exec=$4
+EOF
+}
+[ -n "$BROWSER" ] && appmani Browser web 1a73e8 "$BROWSER"
+[ -n "$TERM" ]    && appmani Terminal terminal 37474f "$TERM"
+appmani Camera video 546e7a /opt/n72-launcher/n72-camera
+appmani Radio music 8e24aa /opt/n72-launcher/n72-radio
+
+# ------------------------------------------------------------------- games
+# RetroArch + a launch shim the Games page calls (/usr/bin/n72-retro-launch).
+echo "Games:"
+if apk_try retroarch; then
+  for c in libretro-nestopia libretro-snes9x libretro-gambatte libretro-mgba \
+           libretro-genesis-plus-gx libretro-pcsx-rearmed; do apk_try "$c"; done
+  sudo tee /usr/bin/n72-retro-launch >/dev/null <<'EOF'
+#!/bin/sh
+# n72-retro-launch [--rot N] ROM : RetroArch, core chosen by extension.
+[ "$1" = "--rot" ] && shift 2
+rom="$1"; ext=$(printf '%s' "${rom##*.}" | tr 'A-Z' 'a-z'); core=""
+for d in /usr/lib/libretro /usr/lib/retroarch/cores /usr/lib32/libretro; do
+  [ -d "$d" ] && CD="$d" && break; done
+pick(){ for n in "$@"; do [ -f "$CD/${n}_libretro.so" ] && { core="$CD/${n}_libretro.so"; return; }
+                        [ -f "$CD/$n.so" ] && { core="$CD/$n.so"; return; }; done; }
+case "$ext" in
+  nes|fds|unf|unif) pick nestopia fceumm quicknes ;;
+  sfc|smc|fig|swc) pick snes9x snes9x2010 ;;
+  gb|dmg|gbc) pick gambatte sameboy ;;
+  gba) pick mgba vbam ;;
+  md|gen|smd|bin|sms|gg|sg|32x) pick genesis_plus_gx picodrive ;;
+  cue|chd|pbp|m3u|ccd|iso) pick pcsx_rearmed ;;
+  zip) pick fbneo mame2003_plus ;;
+esac
+[ -n "$core" ] || { echo "no libretro core for .$ext in $CD"; exit 1; }
+exec retroarch -L "$core" "$rom"
+EOF
+  sudo chmod +x /usr/bin/n72-retro-launch
+  echo "  RetroArch ready. Drop ROM files in /root/Games (one per system)."
+else
+  echo "  RetroArch not available from apk here; Games page will stay empty."
+fi
+sudo mkdir -p /root/Games && sudo chmod 755 /root /root/Games 2>/dev/null || true
+
+# --------------------------------------------------------------- wallpaper
+# Use the wallpaper Phosh shows (the green mountain), via its gsettings key.
+echo "Wallpaper:"
+WP=$(gsettings get org.gnome.desktop.background picture-uri 2>/dev/null | sed "s/^'//;s/'$//;s#^file://#%#;s/^%//")
+case "$WP" in %*) WP="${WP#%}";; esac
+[ -f "$WP" ] || WP=$(find /usr/share/backgrounds /usr/share/wallpapers /usr/share/phosh 2>/dev/null \
+     -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | grep -iE 'mountain|phosh|default|pmos|postmarket' | head -1)
+[ -f "$WP" ] || WP=$(find /usr/share/backgrounds 2>/dev/null -type f \( -iname '*.jpg' -o -iname '*.png' \) | head -1)
+if [ -f "$WP" ]; then
+  /opt/n72-launcher/n72-ui --wallpaper "$WP" both && echo "  set from: $WP"
+else
+  echo "  no wallpaper image found; home keeps its dark background"
+fi
+
+# ----------------------------------------------------- sway host + session
 sudo tee /opt/n72-launcher/n72-sway.config >/dev/null <<'EOF'
 output * bg #101418 solid_color
 output * transform 90
@@ -57,7 +157,6 @@ EOF
 sudo chmod +x /opt/n72-launcher/n72-session
 printf '[Desktop Entry]\nName=n72\nComment=n72-ui launcher\nExec=/opt/n72-launcher/n72-session\nType=Application\nDesktopNames=n72\n' \
   | sudo tee /usr/share/wayland-sessions/n72.desktop >/dev/null
-# retire the old PoC session entry if present
 sudo rm -f /usr/share/wayland-sessions/n72-poc.desktop
 
 echo "--- missing libraries (empty = good) ---"
