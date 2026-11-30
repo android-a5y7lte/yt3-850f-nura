@@ -115,6 +115,7 @@ jobs:
           mkdir -p out && cp n72-ui out/
           cp mods/n72-launcher/compositor/n72-sway.config out/
           cp mods/n72-launcher/compositor/n72-session out/
+          cp mods/n72-launcher/compositor/install-n72-ui.sh out/
           ( cd out && sha256sum * > SHA256SUMS.txt )
           TAG="n72-ui-$(date +%Y%m%d-%H%M)"
           gh release create "$TAG" out/* \

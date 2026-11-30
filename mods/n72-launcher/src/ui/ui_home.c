@@ -1193,6 +1193,20 @@ static void qs_rot_cb(lv_event_t *e)
 	rot_conf_changed();
 }
 
+static void qs_browser_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	shade_set(false, true);
+	app_launch("firefox-esr || firefox || chromium || epiphany", NULL);
+}
+
+static void qs_shot_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	shade_set(false, true);
+	app_launch("mkdir -p \"$HOME/Pictures\"; grim \"$HOME/Pictures/n72-$(date +%s).png\"", NULL);
+}
+
 static void qs_sleep_cb(lv_event_t *e)
 {
 	LV_UNUSED(e);
@@ -1266,7 +1280,7 @@ void build_shade(void)
 	/* the tiles: a grid, QS_COLS a row, 8 apart */
 	{
 		bool has_night = mbx_gpu_gamma_supported();
-		int ntiles = 4 + (has_night ? 1 : 0);
+		int ntiles = 6 + (has_night ? 1 : 0);
 		int rows = (ntiles + QS_COLS - 1) / QS_COLS;
 		int32_t th = rows * SHADE_TILE_H + (rows - 1) * 8;
 
@@ -1294,6 +1308,13 @@ void build_shade(void)
 		lv_label_set_text(sleep_sub, "Screen off");
 		qs_style(qs_sleep, false);
 		lv_obj_set_style_bg_color(qs_sleep, M.surface_c_highest, LV_STATE_PRESSED);
+		{
+			static lv_obj_t *br_sub, *sh_sub;
+			qs_tile(row, N72_SYMBOL_WEB, "Browser", &br_sub, qs_browser_cb);
+			lv_label_set_text(br_sub, "Firefox");
+			qs_tile(row, LV_SYMBOL_IMAGE, "Screenshot", &sh_sub, qs_shot_cb);
+			lv_label_set_text(sh_sub, "To Pictures");
+		}
 		/* the slider below; the handle at the bottom (the background
 		 * player's card, when there is one, between: shade_relayout) */
 		shade_base_h = tiles_y + th + bright_gap + SHADE_BRIGHT_H + SHADE_FOOT_H;

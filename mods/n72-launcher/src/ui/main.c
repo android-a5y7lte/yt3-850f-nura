@@ -1671,8 +1671,8 @@ int main(int argc, char **argv)
 
 	lv_init();
 	lv_tick_set_cb(tick_ms);
-#ifndef N72_WAYLAND
 	backlight_init();
+#ifndef N72_WAYLAND
 	/*
 	 * Lit, as screen_off (false) says: whatever ran before may have left
 	 * the panel off (a launcher killed while dark), and the screen would

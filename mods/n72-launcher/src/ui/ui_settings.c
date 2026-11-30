@@ -728,8 +728,40 @@ static void about_update(lv_timer_t *t)
 		}
 		fclose(f);
 	}
+#ifdef N72_WAYLAND
+	{
+		char model[96] = "", soc[64] = "", os[96] = "", l2[224];
+		FILE *mf = fopen("/proc/device-tree/model", "r");
+		if (mf) { if (fgets(model, sizeof(model), mf)) model[strcspn(model, "\n")] = 0; fclose(mf); }
+		f = fopen("/proc/cpuinfo", "r");
+		if (f) {
+			while (fgets(line, sizeof(line), f))
+				if (!strncmp(line, "Hardware", 8)) {
+					char *c = strchr(line, ':');
+					if (c) { snprintf(soc, sizeof(soc), "%s", c + 2); soc[strcspn(soc, "\n")] = 0; }
+				}
+			fclose(f);
+		}
+		f = fopen("/etc/os-release", "r");
+		if (f) {
+			while (fgets(line, sizeof(line), f))
+				if (!strncmp(line, "PRETTY_NAME=", 12)) {
+					char *q = strchr(line, '"');
+					if (q) { snprintf(os, sizeof(os), "%s", q + 1); char *e = strchr(os, '"'); if (e) *e = 0; }
+				}
+			fclose(f);
+		}
+		snprintf(l2, sizeof(l2), "%s\n%s%s%s",
+			 model[0] ? model : "Lenovo Yoga Tab 3 8 (YT3-850F)",
+			 soc[0] ? soc : "Qualcomm MSM8909", soc[0] ? " \xc2\xb7 " : "", u.machine);
+		label_set_if_changed(about_val[0], l2);
+		snprintf(l2, sizeof(l2), "%s%sLinux %s", os, os[0] ? "\n" : "", u.release);
+		label_set_if_changed(about_val[1], l2);
+	}
+#else
 	label_set_if_changed(about_val[0], "iPod touch 2G (N72AP)\nS5L8720, ARM1176 at 532 MHz");
 	label_set_if_changed(about_val[1], kernel);
+#endif
 	snprintf(buf, sizeof(buf), "%ld h %02ld min", si.uptime / 3600, si.uptime / 60 % 60);
 	label_set_if_changed(about_val[2], buf);
 	snprintf(buf, sizeof(buf), "%ld of %ld MiB free\nzram swap: %ld of %ld MiB used",
