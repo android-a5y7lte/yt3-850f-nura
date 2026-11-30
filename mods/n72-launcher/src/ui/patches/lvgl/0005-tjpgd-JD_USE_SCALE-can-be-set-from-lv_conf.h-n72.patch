@@ -1,0 +1,27 @@
+From 0985cbffe93b8e2f01a95369df0d81866b8092a0 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 15:06:56 +0530
+Subject: [PATCH 5/8] tjpgd: JD_USE_SCALE can be set from lv_conf.h (n72)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/libs/tjpgd/tjpgdcnf.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/libs/tjpgd/tjpgdcnf.h b/src/libs/tjpgd/tjpgdcnf.h
+index dc27d6a..a92d755 100644
+--- a/src/libs/tjpgd/tjpgdcnf.h
++++ b/src/libs/tjpgd/tjpgdcnf.h
+@@ -12,7 +12,9 @@
+ /  2: Grayscale (8-bit/pix)
+ */
+ 
++#ifndef JD_USE_SCALE	/* (n72: lv_conf.h may set it) */
+ #define JD_USE_SCALE    0
++#endif
+ /* Switches output descaling feature.
+ /  0: Disable
+ /  1: Enable
+-- 
+2.54.0 (Apple Git-157)
+

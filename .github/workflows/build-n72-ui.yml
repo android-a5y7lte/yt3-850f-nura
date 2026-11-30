@@ -1,0 +1,122 @@
+name: Build n72-ui launcher (LVGL/Wayland, armv7/musl)
+
+# Full n72-ui launcher for the YT3-850F: the real home/dock/paging/settings UI
+# on LVGL 9.2.2's Wayland driver, cross-compiled for armv7-alpine-linux-musleabihf
+# with -DN72_WAYLAND. The three iPod-GPU files (mbx_draw/kms/gpu) are replaced by
+# mbx_stub.c; the rest of n72-ui builds unchanged. Branch only; builds the
+# n72-launcher branch; Phosh and Capyloon untouched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lvgl_ref:
+        description: "LVGL tag"
+        default: v9.2.2
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TARGET: armv7-alpine-linux-musleabihf
+  ALPINE_ARCH: armv7
+  ALPINE_BRANCH: v3.20
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: n72-launcher
+
+      - name: Host toolchain + wayland-scanner
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-17 lld-17 llvm-17 \
+            wayland-protocols libwayland-bin pkg-config curl xz-utils patch
+          sudo mkdir -p /opt/tc/bin
+          for t in clang clang++ ld.lld llvm-ar llvm-strip llvm-readelf; do
+            [ -x "/usr/bin/$t-17" ] && sudo ln -sf "/usr/bin/$t-17" "/opt/tc/bin/$t"
+          done
+          echo "/opt/tc/bin" >> "$GITHUB_PATH"
+
+      - name: Alpine armv7 (musl) sysroot
+        run: |
+          set -eux
+          SYS="$PWD/sysroot"; mkdir -p "$SYS"
+          CDN="https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}"
+          AST=$(curl -s "$CDN/main/x86_64/" | grep -oE 'apk-tools-static-[0-9][^"]*\.apk' | sort -V | tail -1)
+          curl -sSL "$CDN/main/x86_64/$AST" -o ast.apk
+          mkdir ast && tar -xzf ast.apk -C ast 2>/dev/null
+          sudo ast/sbin/apk.static --arch "$ALPINE_ARCH" -X "$CDN/main" -X "$CDN/community" -U --allow-untrusted \
+            --no-scripts --root "$SYS" --initdb add \
+            musl-dev gcc g++ linux-headers wayland-dev libxkbcommon-dev libffi-dev pixman-dev
+          sudo chown -R "$(id -u):$(id -g)" "$SYS"
+          echo "SYSROOT=$SYS" >> "$GITHUB_ENV"
+          echo "GCCDIR=$(ls -d "$SYS"/usr/lib/gcc/armv7-alpine-linux-musleabihf/* | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Fetch LVGL + apply n72 patches
+        run: |
+          set -eux
+          git clone --depth 1 -b "${{ github.event.inputs.lvgl_ref }}" https://github.com/lvgl/lvgl lvgl
+          cd lvgl
+          for pch in ../mods/n72-launcher/src/ui/patches/lvgl/*.patch; do
+            if patch -p1 -N --dry-run -s < "$pch" >/dev/null 2>&1; then
+              patch -p1 -N -s < "$pch" && echo "OK   $(basename "$pch")"
+            else
+              echo "SKIP $(basename "$pch") (does not apply)"
+            fi
+          done
+          XML=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+          wayland-scanner client-header "$XML" src/drivers/wayland/wayland_xdg_shell.h
+          wayland-scanner private-code  "$XML" src/drivers/wayland/wayland_xdg_shell.c
+
+      - name: Cross-compile n72-ui
+        run: |
+          set -ux
+          W="$PWD"
+          UI="$W/mods/n72-launcher/src/ui"
+          cp "$UI/lv_conf.h" "$W/lv_conf.h"
+          CC="clang --target=${TARGET} --sysroot=${SYSROOT} --gcc-install-dir=${GCCDIR} -mcpu=cortex-a7 -mfpu=neon -mfloat-abi=hard -fuse-ld=lld"
+          CFLAGS="-O2 -g0 -DLV_CONF_INCLUDE_SIMPLE -DN72_WAYLAND -I$W -I$W/lvgl -I$UI -ffunction-sections -fdata-sections"
+          mkdir -p obj
+          # LVGL (incl. its wayland driver + generated glue)
+          LVSRCS=$(find lvgl/src -name '*.c')
+          # n72-ui's compiled translation units (others are #included by these);
+          # the three mbx_* GPU files are replaced by mbx_stub.
+          UISRCS="main sleep ios_motion ui_video ui_turn ui_paint ui_logs ui_settings ui_bt ui_wifi ui_files ui_home ui_sys ui_nav ui_m3 mbx_stub"
+          {
+            for f in $LVSRCS; do echo "$CC $CFLAGS -c $f -o obj/$(echo "$f" | tr '/.' '__').o"; done
+            for s in $UISRCS; do echo "$CC $CFLAGS -c $UI/$s.c -o obj/ui_$s.o"; done
+          } | tr '\n' '\0' | xargs -0 -n1 -P"$(nproc)" sh -c 2> build-errs.log
+          rc=$?
+          echo "======== DISTINCT ERRORS ========"
+          grep -E 'error:|fatal error' build-errs.log | sed -E 's/^[^ ]*\.c:[0-9]+:[0-9]+: //' | sort | uniq -c | sort -rn | head -80
+          echo "======== ERRORS (with file+context) ========"
+          grep -nE 'error:|fatal error' -A3 build-errs.log | cut -c1-400 | head -200
+          [ "$rc" = 0 ] || exit 1
+          set -e
+          $CC -Wl,--gc-sections -o n72-ui obj/*.o \
+            -L"${SYSROOT}/usr/lib" -lwayland-client -lwayland-cursor -lxkbcommon -lm -lpthread
+          file n72-ui
+          llvm-readelf -d n72-ui | grep NEEDED || true
+          llvm-strip n72-ui
+          ls -l n72-ui
+
+      - name: Stage + release
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          mkdir -p out && cp n72-ui out/
+          cp mods/n72-launcher/compositor/n72-sway.config out/
+          cp mods/n72-launcher/compositor/n72-session out/
+          ( cd out && sha256sum * > SHA256SUMS.txt )
+          TAG="n72-ui-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" out/* \
+            --title "n72-ui launcher (LVGL/Wayland armv7) $(date +%Y-%m-%d)" \
+            --notes "Full n72-ui home/dock/settings on Wayland for the YT3-850F. Experimental. Does not touch Phosh or Capyloon."

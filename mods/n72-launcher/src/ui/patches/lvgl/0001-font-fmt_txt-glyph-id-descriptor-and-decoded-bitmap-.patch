@@ -1,0 +1,232 @@
+From d578cbee4affdecfcac746c45616b3e1d43d7716 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Tue, 10 Nov 2026 14:02:14 +0530
+Subject: [PATCH 1/8] font fmt_txt: glyph id, descriptor and decoded-bitmap
+ caches (n72)
+
+Direct-mapped caches keyed on the font's address (256 entries each):
+letter -> glyph id, (letter, next letter) -> finished descriptor, and the
+decoded A8 bitmap of each glyph (up to 4096 px), returned instead of
+converting the 4 bpp source on every draw. Kept small: the ARM1176 has a
+16 KiB data cache and larger tables cost more than they saved.
+lv_font_fmt_txt_cache_flush() forgets everything; lv_binfont_destroy()
+calls it. Output is pixel-identical (n72-ui --bench text checksums).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/font/lv_binfont_loader.c |   2 +
+ src/font/lv_font_fmt_txt.c   | 139 +++++++++++++++++++++++++++++++++++
+ src/font/lv_font_fmt_txt.h   |   6 ++
+ 3 files changed, 147 insertions(+)
+
+diff --git a/src/font/lv_binfont_loader.c b/src/font/lv_binfont_loader.c
+index 4746026..059d92f 100644
+--- a/src/font/lv_binfont_loader.c
++++ b/src/font/lv_binfont_loader.c
+@@ -121,6 +121,8 @@ void lv_binfont_destroy(lv_font_t * font)
+     const lv_font_fmt_txt_dsc_t * dsc = font->dsc;
+     if(dsc == NULL) return;
+ 
++    lv_font_fmt_txt_cache_flush();	/*n72: the caches are keyed on the font's address*/
++
+     if(dsc->kern_classes == 0) {
+         const lv_font_fmt_txt_kern_pair_t * kern_dsc = dsc->kern_dsc;
+         if(NULL != kern_dsc) {
+diff --git a/src/font/lv_font_fmt_txt.c b/src/font/lv_font_fmt_txt.c
+index 5d01304..24ffa13 100644
+--- a/src/font/lv_font_fmt_txt.c
++++ b/src/font/lv_font_fmt_txt.c
+@@ -34,6 +34,86 @@ typedef struct {
+  *  STATIC PROTOTYPES
+  **********************/
+ static uint32_t get_glyph_dsc_id(const lv_font_t * font, uint32_t letter);
++
++/*
++ * n72 additions (not upstream): a direct-mapped letter -> glyph id cache and
++ * a cache of decoded A8 glyph bitmaps, keyed on the font's address. A font
++ * freed at run time (lv_binfont) must call lv_font_fmt_txt_cache_flush().
++ */
++#ifndef LV_FONT_FMT_TXT_GID_CACHE
++    #define LV_FONT_FMT_TXT_GID_CACHE 1
++#endif
++#ifndef LV_FONT_FMT_TXT_BITMAP_CACHE
++    #define LV_FONT_FMT_TXT_BITMAP_CACHE 1
++#endif
++#ifndef LV_FONT_FMT_TXT_DSC_CACHE
++    #define LV_FONT_FMT_TXT_DSC_CACHE 1
++#endif
++#if LV_FONT_FMT_TXT_DSC_CACHE
++#define DSC_CACHE_SIZE 256
++static bool get_glyph_dsc_uncached(const lv_font_t * font, lv_font_glyph_dsc_t * dsc_out, uint32_t unicode_letter,
++                                   uint32_t unicode_letter_next);
++static struct dsc_cache_entry {
++    const lv_font_t * font;
++    uint32_t letter, next;
++    uint32_t gid;
++    uint16_t adv_w, box_w, box_h;
++    int16_t ofs_x, ofs_y;
++    uint8_t format;
++} dsc_cache[DSC_CACHE_SIZE];
++#endif
++#if LV_FONT_FMT_TXT_GID_CACHE
++#define GID_CACHE_SIZE 256
++static uint32_t get_glyph_dsc_id_uncached(const lv_font_t * font, uint32_t letter);
++static struct gid_cache_entry {
++    const lv_font_t * font;
++    uint32_t letter;
++    uint32_t gid;
++} gid_cache[GID_CACHE_SIZE];
++#endif
++#if LV_FONT_FMT_TXT_BITMAP_CACHE
++#define BITMAP_CACHE_SIZE 256
++#define BITMAP_CACHE_MAX_PX 4096
++static struct bitmap_cache_entry {
++    const lv_font_t * font;
++    uint32_t gid;
++    uint32_t cap;
++    void * mem;
++    lv_draw_buf_t buf;
++} bitmap_cache[BITMAP_CACHE_SIZE];
++
++static void bitmap_cache_store(struct bitmap_cache_entry * ce, const lv_font_t * font, uint32_t gid,
++                               uint32_t w, uint32_t h, uint32_t stride, const uint8_t * data)
++{
++    uint32_t size = stride * h;
++
++    ce->font = NULL;
++    if(size > ce->cap) {
++        void * p = lv_realloc(ce->mem, size);
++        if(p == NULL) return;
++        ce->mem = p;
++        ce->cap = size;
++    }
++    if(lv_draw_buf_init(&ce->buf, w, h, LV_COLOR_FORMAT_A8, stride, ce->mem, ce->cap) != LV_RESULT_OK)
++        return;
++    lv_memcpy(ce->buf.data, data, size);
++    ce->font = font;
++    ce->gid = gid;
++}
++#endif
++
++void lv_font_fmt_txt_cache_flush(void)
++{
++#if LV_FONT_FMT_TXT_DSC_CACHE
++    lv_memzero(dsc_cache, sizeof(dsc_cache));
++#endif
++#if LV_FONT_FMT_TXT_GID_CACHE
++    lv_memzero(gid_cache, sizeof(gid_cache));
++#endif
++#if LV_FONT_FMT_TXT_BITMAP_CACHE
++    for(uint32_t i = 0; i < BITMAP_CACHE_SIZE; i++) bitmap_cache[i].font = NULL;
++#endif
++}
+ static int8_t get_kern_value(const lv_font_t * font, uint32_t gid_left, uint32_t gid_right);
+ static int unicode_list_compare(const void * ref, const void * element);
+ static int kern_pair_8_compare(const void * ref, const void * element);
+@@ -89,6 +169,15 @@ const void * lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t * g_dsc, lv_draw_buf
+     int32_t gsize = (int32_t) gdsc->box_w * gdsc->box_h;
+     if(gsize == 0) return NULL;
+ 
++#if LV_FONT_FMT_TXT_BITMAP_CACHE
++    /*n72: decoded glyphs are kept (A8), so a glyph is converted once, not on every draw*/
++    struct bitmap_cache_entry * ce = NULL;
++    if(fdsc->bitmap_format == LV_FONT_FMT_TXT_PLAIN && gsize <= BITMAP_CACHE_MAX_PX) {
++        ce = &bitmap_cache[((lv_uintptr_t)font / 16 * 31 + gid) & (BITMAP_CACHE_SIZE - 1)];
++        if(ce->font == font && ce->gid == gid) return &ce->buf;
++    }
++#endif
++
+     if(fdsc->bitmap_format == LV_FONT_FMT_TXT_PLAIN) {
+         const uint8_t * bitmap_in = &fdsc->glyph_bitmap[gdsc->bitmap_index];
+         uint8_t * bitmap_out_tmp = bitmap_out;
+@@ -146,6 +235,9 @@ const void * lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t * g_dsc, lv_draw_buf
+                 bitmap_out_tmp += stride;
+             }
+         }
++#if LV_FONT_FMT_TXT_BITMAP_CACHE
++        if(ce) bitmap_cache_store(ce, font, gid, gdsc->box_w, gdsc->box_h, stride, bitmap_out);
++#endif
+         return draw_buf;
+     }
+     /*Handle compressed bitmap*/
+@@ -168,6 +260,39 @@ const void * lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t * g_dsc, lv_draw_buf
+ bool lv_font_get_glyph_dsc_fmt_txt(const lv_font_t * font, lv_font_glyph_dsc_t * dsc_out, uint32_t unicode_letter,
+                                    uint32_t unicode_letter_next)
+ {
++#if LV_FONT_FMT_TXT_DSC_CACHE
++    /*n72: the finished descriptor per (letter, next letter): a glyph is looked up ~4 times a draw*/
++    struct dsc_cache_entry * de = &dsc_cache[((lv_uintptr_t)font / 16 * 7 + unicode_letter * 31 +
++                                              unicode_letter_next) & (DSC_CACHE_SIZE - 1)];
++    if(de->font == font && de->letter == unicode_letter && de->next == unicode_letter_next) {
++        dsc_out->adv_w = de->adv_w;
++        dsc_out->box_h = de->box_h;
++        dsc_out->box_w = de->box_w;
++        dsc_out->ofs_x = de->ofs_x;
++        dsc_out->ofs_y = de->ofs_y;
++        dsc_out->format = de->format;
++        dsc_out->is_placeholder = false;
++        dsc_out->gid.index = de->gid;
++        return true;
++    }
++    if(!get_glyph_dsc_uncached(font, dsc_out, unicode_letter, unicode_letter_next)) return false;
++    de->font = font;
++    de->letter = unicode_letter;
++    de->next = unicode_letter_next;
++    de->adv_w = dsc_out->adv_w;
++    de->box_h = dsc_out->box_h;
++    de->box_w = dsc_out->box_w;
++    de->ofs_x = dsc_out->ofs_x;
++    de->ofs_y = dsc_out->ofs_y;
++    de->format = dsc_out->format;
++    de->gid = dsc_out->gid.index;
++    return true;
++}
++
++static bool get_glyph_dsc_uncached(const lv_font_t * font, lv_font_glyph_dsc_t * dsc_out, uint32_t unicode_letter,
++                                   uint32_t unicode_letter_next)
++{
++#endif
+     /*It fixes a strange compiler optimization issue: https://github.com/lvgl/lvgl/issues/4370*/
+     bool is_tab = unicode_letter == '\t';
+     if(is_tab) {
+@@ -218,6 +343,20 @@ static uint32_t get_glyph_dsc_id(const lv_font_t * font, uint32_t letter)
+ {
+     if(letter == '\0') return 0;
+ 
++#if LV_FONT_FMT_TXT_GID_CACHE
++    /*n72: letter -> glyph id, misses included (each glyph is looked up ~4 times a draw)*/
++    struct gid_cache_entry * ge = &gid_cache[((lv_uintptr_t)font / 16 * 7 + letter) & (GID_CACHE_SIZE - 1)];
++    if(ge->font == font && ge->letter == letter) return ge->gid;
++    uint32_t gid = get_glyph_dsc_id_uncached(font, letter);
++    ge->font = font;
++    ge->letter = letter;
++    ge->gid = gid;
++    return gid;
++}
++
++static uint32_t get_glyph_dsc_id_uncached(const lv_font_t * font, uint32_t letter)
++{
++#endif
+     lv_font_fmt_txt_dsc_t * fdsc = (lv_font_fmt_txt_dsc_t *)font->dsc;
+ 
+     uint16_t i;
+diff --git a/src/font/lv_font_fmt_txt.h b/src/font/lv_font_fmt_txt.h
+index 4eeb0c6..58a3623 100644
+--- a/src/font/lv_font_fmt_txt.h
++++ b/src/font/lv_font_fmt_txt.h
+@@ -197,6 +197,12 @@ typedef struct {
+  */
+ const void * lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t * g_dsc, lv_draw_buf_t * draw_buf);
+ 
++/**
++ * Forget the cached glyph ids and decoded glyphs (n72 addition): call it before
++ * freeing a font that was created at run time.
++ */
++void lv_font_fmt_txt_cache_flush(void);
++
+ /**
+  * Used as `get_glyph_dsc` callback in lvgl's native font format if the font is uncompressed.
+  * @param font pointer to font
+-- 
+2.54.0 (Apple Git-157)
+

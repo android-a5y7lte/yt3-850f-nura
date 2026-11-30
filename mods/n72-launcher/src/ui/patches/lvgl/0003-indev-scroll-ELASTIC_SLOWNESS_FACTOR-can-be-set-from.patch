@@ -1,0 +1,28 @@
+From 52933bb421c30f6d2237493c094f726b0b4ecdc1 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 14:59:19 +0530
+Subject: [PATCH 3/8] indev scroll: ELASTIC_SLOWNESS_FACTOR can be set from
+ lv_conf.h (n72)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/indev/lv_indev_scroll.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/indev/lv_indev_scroll.c b/src/indev/lv_indev_scroll.c
+index f327865..df11ebe 100644
+--- a/src/indev/lv_indev_scroll.c
++++ b/src/indev/lv_indev_scroll.c
+@@ -15,7 +15,9 @@
+ /*********************
+  *      DEFINES
+  *********************/
++#ifndef ELASTIC_SLOWNESS_FACTOR	/* (n72: lv_conf.h may set it; iOS rubber-bands at 1/2) */
+ #define ELASTIC_SLOWNESS_FACTOR 4   /*Scrolling on elastic parts are slower by this factor*/
++#endif
+ 
+ /**********************
+  *      TYPEDEFS
+-- 
+2.54.0 (Apple Git-157)
+

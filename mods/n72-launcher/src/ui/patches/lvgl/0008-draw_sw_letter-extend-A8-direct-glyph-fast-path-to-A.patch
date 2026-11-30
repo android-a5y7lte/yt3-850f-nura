@@ -1,0 +1,54 @@
+From 91313bdab0fb3cc64006cbcf991164b212a70d64 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Thu, 26 Nov 2026 00:26:02 +0530
+Subject: [PATCH 8/8] draw_sw_letter: extend A8 direct glyph fast-path to
+ ARGB8888 (n72)
+
+---
+ src/draw/sw/lv_draw_sw_letter.c | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/src/draw/sw/lv_draw_sw_letter.c b/src/draw/sw/lv_draw_sw_letter.c
+index c49a8b5..0eabc2f 100644
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -8,6 +8,7 @@
+  *********************/
+ #include "blend/lv_draw_sw_blend_private.h"
+ #include "blend/lv_draw_sw_blend_to_rgb888.h"
++#include "blend/lv_draw_sw_blend_to_argb8888.h"
+ #include "../../misc/lv_area_private.h"
+ #include "../lv_draw_private.h"
+ #include "../lv_draw_label_private.h"
+@@ -88,11 +89,13 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_unit_t * draw_unit, lv_
+             case LV_FONT_GLYPH_FORMAT_A2:
+             case LV_FONT_GLYPH_FORMAT_A4:
+             case LV_FONT_GLYPH_FORMAT_A8: {
+-#if LV_DRAW_SW_SUPPORT_XRGB8888
+-                    /*n72: the common case (an A8 glyph into an XRGB8888 layer) straight to the colour
++#if LV_DRAW_SW_SUPPORT_XRGB8888 || LV_DRAW_SW_SUPPORT_ARGB8888
++                    /*n72: the common case (an A8 glyph into XRGB8888/ARGB8888) straight to the colour
+                      *blend, with the clipping and pointers lv_draw_sw_blend() would compute*/
+                     lv_layer_t * layer = draw_unit->target_layer;
+-                    if(layer->color_format == LV_COLOR_FORMAT_XRGB8888 && glyph_draw_dsc->opa > LV_OPA_MIN) {
++                    if(((LV_DRAW_SW_SUPPORT_XRGB8888 && layer->color_format == LV_COLOR_FORMAT_XRGB8888) ||
++                        (LV_DRAW_SW_SUPPORT_ARGB8888 && layer->color_format == LV_COLOR_FORMAT_ARGB8888)) &&
++                       glyph_draw_dsc->opa > LV_OPA_MIN) {
+                         const lv_area_t * lc = glyph_draw_dsc->letter_coords;
+                         const lv_draw_buf_t * gb = glyph_draw_dsc->glyph_data;
+                         lv_area_t a;
+@@ -111,7 +114,10 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_unit_t * draw_unit, lv_
+                         f.dest_buf = layer->draw_buf->data +
+                                      (uint32_t)f.dest_stride * (a.y1 - layer->buf_area.y1) +
+                                      (a.x1 - layer->buf_area.x1) * 4;
+-                        lv_draw_sw_blend_color_to_rgb888(&f, 4);
++                        if(layer->color_format == LV_COLOR_FORMAT_XRGB8888)
++                            lv_draw_sw_blend_color_to_rgb888(&f, 4);
++                        else
++                            lv_draw_sw_blend_color_to_argb8888(&f);
+                         break;
+                     }
+ #endif
+-- 
+2.54.0 (Apple Git-157)
+

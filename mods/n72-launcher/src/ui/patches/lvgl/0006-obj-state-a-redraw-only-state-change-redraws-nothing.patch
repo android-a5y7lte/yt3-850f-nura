@@ -1,0 +1,98 @@
+From 7d9f76e490eba66ded838be388986012050aac08 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 17:02:01 +0530
+Subject: [PATCH 6/8] obj state: a redraw-only state change redraws, nothing
+ more (n72)
+
+update_obj_state() refreshed every style of the object and of all its
+children (lv_obj_refresh_style(obj, LV_PART_ANY, LV_STYLE_PROP_ANY)) when
+the styles of the two states differed only in what is drawn. Each label
+below then measured its text again (LV_EVENT_STYLE_CHANGED), and the
+object and its parent were laid out again. That happened whenever a
+scroll began or ended (the theme's LV_STATE_SCROLLED scrollbar style) and
+whenever anything with a pressed style was pressed or released: on the
+iPod touch 2G's Logs page 7.5 ms at the event and 7.4 ms of layout in the
+next frame, twice per flick.
+
+Now such a change invalidates the object (the layer type is already
+updated earlier in the function). lv_obj_style_state_compare() reports
+every property flagged LV_STYLE_PROP_FLAG_LAYOUT_UPDATE as a layout
+difference (it missed x, y, align, margins, the text properties children
+inherit, base direction, flex and grid), so those still get the full
+refresh; so do objects whose children may be drawn outside them
+(LV_OBJ_FLAG_OVERFLOW_VISIBLE).
+
+n72-ui --bench text checksums unchanged.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/core/lv_obj.c       | 15 +++++++++++++--
+ src/core/lv_obj_style.c | 26 ++++++++++++++++++++++++++
+ 2 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/src/core/lv_obj.c b/src/core/lv_obj.c
+index c58e955..ddd63b4 100644
+--- a/src/core/lv_obj.c
++++ b/src/core/lv_obj.c
+@@ -955,8 +955,19 @@ static void update_obj_state(lv_obj_t * obj, lv_state_t new_state)
+     lv_free(ts);
+ 
+     if(cmp_res == LV_STYLE_STATE_CMP_DIFF_REDRAW) {
+-        /*Invalidation is not enough, e.g. layer type needs to be updated too*/
+-        lv_obj_refresh_style(obj, LV_PART_ANY, LV_STYLE_PROP_ANY);
++        /*n72: a redraw is all it takes (the layer type was updated above, and
++         *lv_obj_style_state_compare() reports anything that changes a size, the text
++         *properties children inherit included, as a layout difference). Upstream
++         *refreshes every style of the object and of all its children here: each label
++         *under a page measured its text again whenever a scroll began or ended (the
++         *scrollbar's LV_STATE_SCROLLED style) or a row was pressed, and the parent was
++         *laid out again. Children drawn outside the object keep the full refresh.*/
++        if(lv_obj_has_flag(obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE)) {
++            lv_obj_refresh_style(obj, LV_PART_ANY, LV_STYLE_PROP_ANY);
++        }
++        else {
++            lv_obj_invalidate(obj);
++        }
+     }
+     else if(cmp_res == LV_STYLE_STATE_CMP_DIFF_LAYOUT) {
+         lv_obj_refresh_style(obj, LV_PART_ANY, LV_STYLE_PROP_ANY);
+diff --git a/src/core/lv_obj_style.c b/src/core/lv_obj_style.c
+index 06e3ffe..7ae62f2 100644
+--- a/src/core/lv_obj_style.c
++++ b/src/core/lv_obj_style.c
+@@ -515,6 +515,32 @@ lv_style_state_cmp_t lv_obj_style_state_compare(lv_obj_t * obj, lv_state_t state
+             else if(lv_style_get_prop(style, LV_STYLE_MIN_HEIGHT, &v)) layout_diff = true;
+             else if(lv_style_get_prop(style, LV_STYLE_MAX_HEIGHT, &v)) layout_diff = true;
+             else if(lv_style_get_prop(style, LV_STYLE_BORDER_WIDTH, &v)) layout_diff = true;
++            else {
++                /*n72: every other property that changes a size or a position (LV_STYLE_PROP_FLAG_LAYOUT_UPDATE
++                 *in lv_style.c), the text properties children inherit among them: a redraw-only difference
++                 *no longer refreshes all styles of the object and its children (update_obj_state())*/
++                static const lv_style_prop_t more[] = {
++                    LV_STYLE_X, LV_STYLE_Y, LV_STYLE_ALIGN,
++                    LV_STYLE_MARGIN_TOP, LV_STYLE_MARGIN_BOTTOM, LV_STYLE_MARGIN_LEFT, LV_STYLE_MARGIN_RIGHT,
++                    LV_STYLE_TEXT_FONT, LV_STYLE_TEXT_LETTER_SPACE, LV_STYLE_TEXT_LINE_SPACE, LV_STYLE_TEXT_ALIGN,
++                    LV_STYLE_BASE_DIR,
++#if LV_USE_FLEX
++                    LV_STYLE_FLEX_FLOW, LV_STYLE_FLEX_MAIN_PLACE, LV_STYLE_FLEX_CROSS_PLACE,
++                    LV_STYLE_FLEX_TRACK_PLACE, LV_STYLE_FLEX_GROW,
++#endif
++#if LV_USE_GRID
++                    LV_STYLE_GRID_COLUMN_DSC_ARRAY, LV_STYLE_GRID_ROW_DSC_ARRAY,
++                    LV_STYLE_GRID_COLUMN_ALIGN, LV_STYLE_GRID_ROW_ALIGN,
++                    LV_STYLE_GRID_CELL_ROW_SPAN, LV_STYLE_GRID_CELL_ROW_POS,
++                    LV_STYLE_GRID_CELL_COLUMN_SPAN, LV_STYLE_GRID_CELL_COLUMN_POS,
++                    LV_STYLE_GRID_CELL_X_ALIGN, LV_STYLE_GRID_CELL_Y_ALIGN,
++#endif
++                };
++                uint32_t k;
++                for(k = 0; k < sizeof(more) / sizeof(more[0]) && !layout_diff; k++) {
++                    if(lv_style_get_prop(style, more[k], &v)) layout_diff = true;
++                }
++            }
+ 
+             if(layout_diff) {
+                 return LV_STYLE_STATE_CMP_DIFF_LAYOUT;
+-- 
+2.54.0 (Apple Git-157)
+
