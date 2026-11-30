@@ -177,6 +177,15 @@ if [ -f "$WP" ]; then
 else
   echo "  no wallpaper image found; home keeps its dark background"
 fi
+# Put a few landscape wallpapers in /root/Pictures so Settings > Wallpaper lists them.
+sudo mkdir -p /root/Pictures
+for f in $(find $WDIRS 2>/dev/null -type f \( -iname '*.jpg' -o -iname '*.png' \) \
+           | grep -viE 'logo|postmarket|pmos|dark' | head -8); do
+  sudo cp -n "$f" /root/Pictures/ 2>/dev/null || true
+done
+sudo chmod 755 /root /root/Pictures 2>/dev/null || true
+sudo chmod 644 /root/Pictures/* 2>/dev/null || true
+echo "  $(ls /root/Pictures 2>/dev/null | wc -l) wallpapers in Settings > Wallpaper"
 
 # ----------------------------------------------------- sway host + session
 sudo tee /opt/n72-launcher/n72-sway.config >/dev/null <<'EOF'

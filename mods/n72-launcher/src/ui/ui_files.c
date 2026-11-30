@@ -225,6 +225,7 @@ static void files_sync(struct fpage *fp)
 }
 
 void files_open_dir(const char *path);
+static lv_obj_t *fx_sheet;	/* the long-press action sheet, when open */
 
 static void files_row_cb(lv_event_t *e)
 {
@@ -235,6 +236,8 @@ static void files_row_cb(lv_event_t *e)
 	const char *kind;
 	bool media;
 
+	if (fx_sheet)		/* a long press just opened the sheet: ignore this click */
+		return;
 	if (i < 0 || i >= fp->n)
 		return;
 	snprintf(full, sizeof(full), "%s/%s", fp->path, fp->v[i].name);
@@ -253,6 +256,149 @@ static void files_row_cb(lv_event_t *e)
 	shq(full, q, sizeof(q));
 	snprintf(cmd, sizeof(cmd), "n72-video %s", q);
 	app_launch(cmd, r);
+}
+
+/* --------------------------------------------------- file operations
+ * Copy / Move / Delete on a long press, and Paste into the open folder.
+ * Everything runs in /root, which the launcher owns, so no permissions
+ * questions; the folder is reopened afterwards to show the result.
+ */
+static char fx_src[PATH_MAX];		/* the copied/cut item, "" when none */
+static bool fx_cut;
+static struct fpage *fx_fp;		/* the page the sheet acts on */
+static int fx_idx;
+static int fx_del_armed;
+
+static void fx_full(char *out, size_t n)
+{
+	snprintf(out, n, "%s/%s", fx_fp->path, fx_fp->v[fx_idx].name);
+}
+
+static void fx_sheet_close(void)
+{
+	if (fx_sheet)
+		lv_obj_delete(fx_sheet);
+	fx_sheet = NULL;
+	fx_del_armed = 0;
+}
+
+static void fx_scrim_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	fx_sheet_close();
+}
+
+static void fx_reopen(const char *path)	/* reopen the folder to refresh it */
+{
+	char p[PATH_MAX];
+
+	snprintf(p, sizeof(p), "%s", path);
+	files_open_dir(p);
+}
+
+static void fx_copy_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	fx_full(fx_src, sizeof(fx_src));
+	fx_cut = false;
+	fx_sheet_close();
+}
+
+static void fx_cut_cb(lv_event_t *e)
+{
+	LV_UNUSED(e);
+	fx_full(fx_src, sizeof(fx_src));
+	fx_cut = true;
+	fx_sheet_close();
+}
+
+static void fx_delete_cb(lv_event_t *e)
+{
+	lv_obj_t *b = lv_event_get_target(e);
+	char full[PATH_MAX], q[PATH_MAX * 2 + 8], cmd[PATH_MAX * 2 + 16], path[PATH_MAX];
+
+	if (fx_del_armed != 1) {		/* ask once before deleting */
+		fx_del_armed = 1;
+		lv_label_set_text(lv_obj_get_child(b, 0), "Tap again to delete");
+		lv_obj_set_style_bg_color(b, lv_palette_main(LV_PALETTE_RED), 0);
+		return;
+	}
+	fx_full(full, sizeof(full));
+	shq(full, q, sizeof(q));
+	snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+	if (system(cmd)) { /* ignored: refresh shows what happened */ }
+	snprintf(path, sizeof(path), "%s", fx_fp->path);
+	fx_sheet_close();
+	fx_reopen(path);
+}
+
+static void fx_paste_cb(lv_event_t *e)
+{
+	struct fpage *fp = lv_event_get_user_data(e);
+	char qs[PATH_MAX * 2 + 8], qd[PATH_MAX * 2 + 8], cmd[PATH_MAX * 4 + 32], path[PATH_MAX];
+
+	if (!fx_src[0])
+		return;
+	shq(fx_src, qs, sizeof(qs));
+	shq(fp->path, qd, sizeof(qd));
+	snprintf(cmd, sizeof(cmd), "%s %s %s/", fx_cut ? "mv -f" : "cp -a", qs, qd);
+	if (system(cmd)) { /* ignored */ }
+	if (fx_cut)
+		fx_src[0] = '\0';
+	snprintf(path, sizeof(path), "%s", fp->path);
+	fx_reopen(path);
+}
+
+static void files_long_cb(lv_event_t *e)
+{
+	struct fpage *fp = lv_event_get_user_data(e);
+	lv_obj_t *r = lv_event_get_current_target(e), *sheet, *scrim, *btn;
+	int i = (int)(intptr_t)lv_obj_get_user_data(r);
+	struct { const char *t; lv_event_cb_t cb; } acts[] = {
+		{ "Copy", fx_copy_cb }, { "Move here next", fx_cut_cb },
+	};
+
+	if (i < 0 || i >= fp->n)
+		return;
+	fx_fp = fp;
+	fx_idx = i;
+	fx_sheet_close();
+
+	scrim = fx_sheet = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(scrim);
+	lv_obj_set_size(scrim, W, H);
+	lv_obj_set_style_bg_color(scrim, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(scrim, LV_OPA_40, 0);
+	lv_obj_add_flag(scrim, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(scrim, fx_scrim_cb, LV_EVENT_CLICKED, NULL);
+
+	sheet = m3_card(scrim, M.surface_c_high);
+	lv_obj_set_width(sheet, W - 2 * STATUS_PAD);
+	lv_obj_set_height(sheet, LV_SIZE_CONTENT);
+	lv_obj_align(sheet, LV_ALIGN_BOTTOM_MID, 0, -40);	/* clear of the home bar */
+	lv_obj_set_flex_flow(sheet, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(sheet, 8, 0);
+	lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);	/* absorb taps so they don't close */
+
+	m3_label(sheet, fp->v[i].name, &lv_font_montserrat_16, M.on_surface);
+	for (unsigned a = 0; a < sizeof(acts) / sizeof(acts[0]); a++) {
+		btn = lv_button_create(sheet);
+		plain(btn);
+		lv_obj_set_width(btn, lv_pct(100));
+		lv_obj_set_style_pad_ver(btn, 12, 0);
+		lv_obj_set_style_radius(btn, 12, 0);
+		lv_obj_set_style_bg_color(btn, M.secondary_c, 0);
+		lv_obj_add_event_cb(btn, acts[a].cb, LV_EVENT_CLICKED, NULL);
+		lv_obj_center(m3_label(btn, acts[a].t, &lv_font_montserrat_16, M.on_secondary_c));
+	}
+	btn = lv_button_create(sheet);	/* delete, armed on a second tap */
+	plain(btn);
+	lv_obj_set_width(btn, lv_pct(100));
+	lv_obj_set_style_pad_ver(btn, 12, 0);
+	lv_obj_set_style_radius(btn, 12, 0);
+	lv_obj_set_style_bg_color(btn, M.surface_c_highest, 0);
+	lv_obj_add_event_cb(btn, fx_delete_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_center(m3_label(btn, "Delete", &lv_font_montserrat_16, M.on_surface));
 }
 
 static void files_page_ev(lv_event_t *e)
@@ -287,6 +433,19 @@ void files_open_dir(const char *path)
 	body = m3_page(title, &scr);
 	fp->body = body;
 	lv_obj_add_event_cb(body, files_page_ev, LV_EVENT_DELETE, fp);
+	if (fx_src[0]) {		/* something copied/cut: offer Paste in the bar */
+		lv_obj_t *bar = lv_obj_get_child(scr, 0), *pb = lv_button_create(bar);
+
+		plain(pb);
+		lv_obj_set_style_radius(pb, 12, 0);
+		lv_obj_set_style_pad_left(pb, 14, 0);
+		lv_obj_set_style_pad_right(pb, 14, 0);
+		lv_obj_set_style_bg_color(pb, M.primary_c, 0);
+		lv_obj_align(pb, LV_ALIGN_RIGHT_MID, -8, 0);
+		lv_obj_add_event_cb(pb, fx_paste_cb, LV_EVENT_CLICKED, fp);
+		lv_obj_center(m3_label(pb, fx_cut ? "Move here" : "Paste",
+				       &lv_font_montserrat_16, M.on_primary_c));
+	}
 	d = opendir(path);
 	while (d && (de = readdir(d))) {
 		struct stat st;
@@ -346,6 +505,8 @@ void files_open_dir(const char *path)
 			for (j = 0; j < FROW_POOL && j < l->n; j++) {
 				l->row[j] = m3_row_ex(c, LV_SYMBOL_FILE, M.secondary_c, M.on_secondary_c,
 						      "", "", files_row_cb, fp, NULL, k == 0);
+				lv_obj_add_event_cb(l->row[j], files_long_cb,
+						    LV_EVENT_LONG_PRESSED, fp);
 				lv_obj_add_flag(l->row[j], LV_OBJ_FLAG_HIDDEN);
 				l->at[j] = -1;
 			}
