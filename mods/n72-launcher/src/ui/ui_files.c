@@ -652,39 +652,55 @@ void build_home(void)
 	lv_obj_set_style_pad_all(apps, 0, 0);
 	lv_obj_remove_flag(apps, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-	/* a widget: the time large, the date, battery and Wi-Fi */
+	/* Two widget cards side by side: clock/date on the left, weather on the right */
 	{
-		lv_obj_t *c = home_card = lv_obj_create(apps);
+		int cw = (PW - 48) / 2;		/* 16 margins + 16 gap between them */
+		int rx = 16 + cw + 16;
+		lv_obj_t *cl, *cr, *loc;
 
-		plain(c);
-		lv_obj_set_size(c, PW - 32, PG_CARD_H);
-		lv_obj_set_pos(c, 16, 4);
-		/* over a wallpaper the card blurs what lies behind it */
-		if (!home_wp || !wp_glass_attach(c, WP_HOME, PX + 16, PG_TOP + 4, PW - 32, PG_CARD_H, 24)) {
-			lv_obj_set_style_radius(c, 24, 0);
-			lv_obj_set_style_bg_color(c, M.surface_c_high, 0);
-			lv_obj_set_style_bg_opa(c, home_wp ? LV_OPA_80 : LV_OPA_COVER, 0);
+		/* left card: the time large, the date, the system line */
+		cl = home_card = lv_obj_create(apps);
+		plain(cl);
+		lv_obj_set_size(cl, cw, PG_CARD_H);
+		lv_obj_set_pos(cl, 16, 4);
+		if (!home_wp || !wp_glass_attach(cl, WP_HOME, PX + 16, PG_TOP + 4, cw, PG_CARD_H, 24)) {
+			lv_obj_set_style_radius(cl, 24, 0);
+			lv_obj_set_style_bg_color(cl, M.surface_c_high, 0);
+			lv_obj_set_style_bg_opa(cl, home_wp ? LV_OPA_80 : LV_OPA_COVER, 0);
 		}
-		lv_obj_set_style_pad_all(c, 0, 0);
-		lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-		lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);	/* long-press to edit (weather etc.) */
-		lv_obj_add_event_cb(c, home_card_edit_cb, LV_EVENT_LONG_PRESSED, NULL);
-		home_clock = m3_label(c, "", &lv_font_montserrat_48, M.on_surface);
-		lv_obj_align(home_clock, LV_ALIGN_TOP_LEFT, 18, 8);
-		home_date = m3_label(c, "", &lv_font_montserrat_16, M.primary);
-		lv_obj_align(home_date, LV_ALIGN_TOP_LEFT, 20, 64);
-		/* now playing: shown only while something is playing (np_sync) */
-		home_np = m3_label(c, "", &lv_font_montserrat_16,
-				   home_wp ? WP_TEXT : M.on_surface_v);
-		lv_obj_align(home_np, LV_ALIGN_TOP_LEFT, 20, 92);
-		lv_obj_set_width(home_np, (PW - 32) / 2 - 24);
+		lv_obj_set_style_pad_all(cl, 0, 0);
+		lv_obj_remove_flag(cl, LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_add_flag(cl, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_event_cb(cl, home_card_edit_cb, LV_EVENT_LONG_PRESSED, NULL);
+		home_clock = m3_label(cl, "", &lv_font_montserrat_48, M.on_surface);
+		lv_obj_align(home_clock, LV_ALIGN_TOP_LEFT, 18, 12);
+		home_date = m3_label(cl, "", &lv_font_montserrat_16, M.primary);
+		lv_obj_align(home_date, LV_ALIGN_TOP_LEFT, 20, 70);
+		home_np = m3_label(cl, "", &lv_font_montserrat_16, home_wp ? WP_TEXT : M.on_surface_v);
+		lv_obj_align(home_np, LV_ALIGN_TOP_LEFT, 20, 100);
+		lv_obj_set_width(home_np, cw - 36);
 		lv_label_set_long_mode(home_np, LV_LABEL_LONG_DOT);
 		lv_obj_add_flag(home_np, LV_OBJ_FLAG_HIDDEN);
-		/* system: battery, free memory and storage (home_update) */
-		home_sys = m3_label(c, "", &lv_font_montserrat_14,
-				    home_wp ? WP_TEXT : M.on_surface_v);
-		lv_obj_align(home_sys, LV_ALIGN_BOTTOM_LEFT, 20, -14);
-		wx_card_build(c);	/* the right side: the weather */
+		home_sys = m3_label(cl, "", &lv_font_montserrat_14, home_wp ? WP_TEXT : M.on_surface_v);
+		lv_obj_align(home_sys, LV_ALIGN_BOTTOM_LEFT, 20, -16);
+
+		/* right card: the weather (icon, temperature, condition) + place name */
+		cr = lv_obj_create(apps);
+		plain(cr);
+		lv_obj_set_size(cr, cw, PG_CARD_H);
+		lv_obj_set_pos(cr, rx, 4);
+		if (!home_wp || !wp_glass_attach(cr, WP_HOME, PX + rx, PG_TOP + 4, cw, PG_CARD_H, 24)) {
+			lv_obj_set_style_radius(cr, 24, 0);
+			lv_obj_set_style_bg_color(cr, M.surface_c_high, 0);
+			lv_obj_set_style_bg_opa(cr, home_wp ? LV_OPA_80 : LV_OPA_COVER, 0);
+		}
+		lv_obj_set_style_pad_all(cr, 0, 0);
+		lv_obj_remove_flag(cr, LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_add_flag(cr, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_event_cb(cr, home_card_edit_cb, LV_EVENT_LONG_PRESSED, NULL);
+		loc = m3_label(cr, conf.wx_name, &lv_font_montserrat_20, home_wp ? WP_TEXT : M.on_surface);
+		lv_obj_align(loc, LV_ALIGN_TOP_LEFT, 20, 16);
+		wx_card_build(cr);
 		wx_init();
 	}
 
