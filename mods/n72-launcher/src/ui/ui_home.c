@@ -1056,6 +1056,10 @@ void home_gesture_cb(lv_event_t *e)
 	LV_UNUSED(e);
 	if (d == LV_DIR_TOP && shade_open)
 		shade_set(false, true);
+	/* Wayland: opening the shade used the raw-touch drag router on the iPod;
+	 * here a downward flick on home opens it. */
+	else if (d == LV_DIR_BOTTOM && !shade_open && app_pid <= 0)
+		shade_set(true, true);
 }
 
 void shade_tap_cb(lv_event_t *e)
