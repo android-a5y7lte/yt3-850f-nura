@@ -1535,6 +1535,7 @@ static void app_bar_touch_cb(lv_event_t *e)
 }
 
 /* Pulls and pushes over an application (on its screen and the top layer). */
+void go_home(void);
 void app_gesture_cb(lv_event_t *e)
 {
 	lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
@@ -1551,8 +1552,10 @@ void app_gesture_cb(lv_event_t *e)
 		if (shade_open) {
 			shade_set(false, true);
 			app_bar_set(true);	/* the timeout starts again */
-		} else {
+		} else if (app_bar_shown) {
 			app_bar_set(false);
+		} else {
+			go_home();	/* swipe up from an app or page returns to home */
 		}
 	}
 }
