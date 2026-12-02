@@ -85,6 +85,10 @@ jobs:
             sed -i 's/^prepare() {$/prepare() {\n\tdefault_prepare/' APKBUILD
           fi
           sed -n '/^source=/,/"$/p;/^prepare() {/,/^}/p' APKBUILD
+          # Clear any existing sha512sums so abuild/pmbootstrap regenerate from fresh
+          # downloads. Needed because GitHub archive tarballs can drift between
+          # requests, making the stored sha512 go stale even without source changes.
+          sed -i '/^sha512sums=/,/"$/d' APKBUILD
           pmbootstrap checksum "$(cat /tmp/kpkg)"
 
       - name: Build kernel for armv7
